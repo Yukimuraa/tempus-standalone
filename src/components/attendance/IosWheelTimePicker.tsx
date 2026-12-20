@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef } from 'react';
 import { Clock } from 'lucide-react';
+import { playTimePickerTick } from '../../services/timePickerSound';
 import styles from './IosWheelTimePicker.module.css';
 
 const ITEM_HEIGHT = 36;
@@ -94,6 +95,7 @@ function WheelColumn({ label, items, selectedIndex, onSelectIndex }: WheelColumn
       if (!el) return;
       const idx = Math.max(0, Math.min(items.length - 1, Math.round(el.scrollTop / ITEM_HEIGHT)));
       if (idx !== selectedIndex) {
+        playTimePickerTick();
         onSelectIndex(idx);
       }
     }, 60);
@@ -103,21 +105,34 @@ function WheelColumn({ label, items, selectedIndex, onSelectIndex }: WheelColumn
     if (event.key === 'ArrowDown') {
       event.preventDefault();
       const next = Math.min(items.length - 1, selectedIndex + 1);
-      onSelectIndex(next);
-      scrollToIndex(next, 'smooth');
+      if (next !== selectedIndex) {
+        playTimePickerTick();
+        onSelectIndex(next);
+        scrollToIndex(next, 'smooth');
+      }
     } else if (event.key === 'ArrowUp') {
       event.preventDefault();
       const prev = Math.max(0, selectedIndex - 1);
-      onSelectIndex(prev);
-      scrollToIndex(prev, 'smooth');
+      if (prev !== selectedIndex) {
+        playTimePickerTick();
+        onSelectIndex(prev);
+        scrollToIndex(prev, 'smooth');
+      }
     } else if (event.key === 'Home') {
       event.preventDefault();
-      onSelectIndex(0);
-      scrollToIndex(0, 'smooth');
+      if (selectedIndex !== 0) {
+        playTimePickerTick();
+        onSelectIndex(0);
+        scrollToIndex(0, 'smooth');
+      }
     } else if (event.key === 'End') {
       event.preventDefault();
-      onSelectIndex(items.length - 1);
-      scrollToIndex(items.length - 1, 'smooth');
+      const last = items.length - 1;
+      if (selectedIndex !== last) {
+        playTimePickerTick();
+        onSelectIndex(last);
+        scrollToIndex(last, 'smooth');
+      }
     }
   };
 
@@ -148,6 +163,9 @@ function WheelColumn({ label, items, selectedIndex, onSelectIndex }: WheelColumn
             aria-selected={dist === 0}
             className={className}
             onClick={() => {
+              if (idx !== selectedIndex) {
+                playTimePickerTick();
+              }
               onSelectIndex(idx);
               scrollToIndex(idx, 'smooth');
             }}

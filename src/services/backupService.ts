@@ -10,6 +10,14 @@ import type {
   SessionPeriod,
   TempusBackupAttendance,
 } from '../types/attendance';
+import type {
+  DttrDocumentRecord,
+  DttrFieldMapping,
+  DttrTemplateRecord,
+  TempusBackupDttr,
+  TempusBackupDttrDocument,
+  TempusBackupDttrTemplate,
+} from '../types/dttr';
 import {
   DAYS_OF_WEEK,
   type AcademicInfoData,
@@ -33,6 +41,7 @@ import type {
   TempusBackupPayload,
   WorkspaceRecord,
 } from '../types/workspace';
+import { arrayBufferToBase64, base64ToArrayBuffer } from './dttrPdfService';
 import {
   createDefaultOnboardingFormData,
   normalizeOnboardingFormData,
@@ -581,6 +590,9 @@ export function validateBackupPayload(raw: unknown): TempusBackupPayload {
     if (raw.extensions.attendance !== undefined) {
       extensions.attendance = validateBackupAttendance(raw.extensions.attendance);
     }
+    if (raw.extensions.dttr !== undefined) {
+      extensions.dttr = validateBackupDttr(raw.extensions.dttr);
+    }
   }
 
   return {
@@ -597,11 +609,86 @@ export function validateBackupPayload(raw: unknown): TempusBackupPayload {
     },
     preferences: {
       themePreference: prefs.themePreference,
+      ...(typeof prefs.timePickerSoundEnabled === 'boolean'
+        ? { timePickerSoundEnabled: prefs.timePickerSoundEnabled }
+        : {}),
       createdAt: prefs.createdAt,
       updatedAt: prefs.updatedAt,
     },
     ...(extensions ? { extensions } : {}),
   };
+}
+
+function validateBackupDttr(raw: unknown): TempusBackupDttr {
+  if (!isPlainObject(raw)) {
+    throw new BackupValidationError('Backup DTTR section must be a JSON object.');
+  }
+  const templatesRaw = Array.isArray(raw.templates) ? raw.templates : [];
+  const documentsRaw = Array.isArray(raw.documents) ? raw.documents : [];
+
+  const templates: TempusBackupDttrTemplate[] = templatesRaw.map((item) => {
+    if (!isPlainObject(item)) {
+      throw new BackupValidationError('Backup DTTR template entry is invalid.');
+    }
+    if (
+      typeof item.id !== 'string' ||
+      typeof item.name !== 'string' ||
+      typeof item.fileName !== 'string' ||
+      typeof item.pdfBase64 !== 'string' ||
+      typeof item.pageCount !== 'number'
+    ) {
+      throw new BackupValidationError('Backup DTTR template is missing required fields.');
+    }
+    const mappings: DttrFieldMapping[] = Array.isArray(item.mappings)
+      ? (item.mappings as DttrFieldMapping[])
+      : [];
+    return {
+      id: item.id,
+      name: item.name,
+      fileName: item.fileName,
+      fileSize: typeof item.fileSize === 'number' ? item.fileSize : 0,
+      pageCount: item.pageCount,
+      pdfBase64: item.pdfBase64,
+      hasFormFields: Boolean(item.hasFormFields),
+      formFieldNames: Array.isArray(item.formFieldNames)
+        ? item.formFieldNames.filter((n): n is string => typeof n === 'string')
+        : [],
+      mappings,
+      createdAt: isIsoDateString(item.createdAt) ? item.createdAt : new Date().toISOString(),
+      updatedAt: isIsoDateString(item.updatedAt) ? item.updatedAt : new Date().toISOString(),
+    };
+  });
+
+  const documents: TempusBackupDttrDocument[] = documentsRaw.map((item) => {
+    if (!isPlainObject(item)) {
+      throw new BackupValidationError('Backup DTTR document entry is invalid.');
+    }
+    if (
+      typeof item.id !== 'string' ||
+      typeof item.name !== 'string' ||
+      typeof item.pdfBase64 !== 'string' ||
+      typeof item.pageCount !== 'number'
+    ) {
+      throw new BackupValidationError('Backup DTTR document is missing required fields.');
+    }
+    return {
+      id: item.id,
+      templateId: typeof item.templateId === 'string' ? item.templateId : null,
+      templateName: typeof item.templateName === 'string' ? item.templateName : '',
+      name: item.name,
+      dateFrom: typeof item.dateFrom === 'string' ? item.dateFrom : '',
+      dateTo: typeof item.dateTo === 'string' ? item.dateTo : '',
+      fileSize: typeof item.fileSize === 'number' ? item.fileSize : 0,
+      pageCount: item.pageCount,
+      pdfBase64: item.pdfBase64,
+      totalRenderedHours: typeof item.totalRenderedHours === 'number' ? item.totalRenderedHours : 0,
+      cumulativeOjtHours: typeof item.cumulativeOjtHours === 'number' ? item.cumulativeOjtHours : 0,
+      recordsIncluded: typeof item.recordsIncluded === 'number' ? item.recordsIncluded : 0,
+      createdAt: isIsoDateString(item.createdAt) ? item.createdAt : new Date().toISOString(),
+    };
+  });
+
+  return { templates, documents };
 }
 
 export function parseBackupJson(jsonText: string): TempusBackupPayload {
@@ -643,6 +730,8 @@ export async function exportWorkspaceBackup(
       database.onboardingStates,
       database.attendanceRecords,
       database.attendanceAuditLogs,
+      database.dttrTemplates,
+      database.dttrDocuments,
     ],
     async () => {
       const workspace = await database.workspaces.get(workspaceId);
@@ -657,6 +746,8 @@ export async function exportWorkspaceBackup(
         onboardingState,
         attendanceRecords,
         attendanceAuditLogs,
+        dttrTemplates,
+        dttrDocuments,
       ] = await Promise.all([
         database.appPreferences.where('workspaceId').equals(workspaceId).first(),
         database.ojtProfiles.where('workspaceId').equals(workspaceId).first(),
@@ -664,6 +755,8 @@ export async function exportWorkspaceBackup(
         database.onboardingStates.where('workspaceId').equals(workspaceId).first(),
         database.attendanceRecords.where('workspaceId').equals(workspaceId).toArray(),
         database.attendanceAuditLogs.where('workspaceId').equals(workspaceId).toArray(),
+        database.dttrTemplates.where('workspaceId').equals(workspaceId).toArray(),
+        database.dttrDocuments.where('workspaceId').equals(workspaceId).toArray(),
       ]);
 
       const validPrefs = isValidPreferences(prefs) ? prefs : null;
@@ -703,6 +796,39 @@ export async function exportWorkspaceBackup(
         };
       }
 
+      if (dttrTemplates.length > 0 || dttrDocuments.length > 0) {
+        extensions.dttr = {
+          templates: dttrTemplates.map((tpl) => ({
+            id: tpl.id,
+            name: tpl.name,
+            fileName: tpl.fileName,
+            fileSize: tpl.fileSize,
+            pageCount: tpl.pageCount,
+            pdfBase64: arrayBufferToBase64(tpl.pdfData),
+            hasFormFields: tpl.hasFormFields,
+            formFieldNames: tpl.formFieldNames,
+            mappings: tpl.mappings,
+            createdAt: tpl.createdAt,
+            updatedAt: tpl.updatedAt,
+          })),
+          documents: dttrDocuments.map((doc) => ({
+            id: doc.id,
+            templateId: doc.templateId,
+            templateName: doc.templateName,
+            name: doc.name,
+            dateFrom: doc.dateFrom,
+            dateTo: doc.dateTo,
+            fileSize: doc.fileSize,
+            pageCount: doc.pageCount,
+            pdfBase64: arrayBufferToBase64(doc.pdfData),
+            totalRenderedHours: doc.totalRenderedHours,
+            cumulativeOjtHours: doc.cumulativeOjtHours,
+            recordsIncluded: doc.recordsIncluded,
+            createdAt: doc.createdAt,
+          })),
+        };
+      }
+
       const payload: TempusBackupPayload = {
         app: BACKUP_APP_ID,
         backupFormatVersion: CURRENT_BACKUP_FORMAT_VERSION,
@@ -718,6 +844,9 @@ export async function exportWorkspaceBackup(
         preferences: validPrefs
           ? {
               themePreference: validPrefs.themePreference,
+              ...(typeof validPrefs.timePickerSoundEnabled === 'boolean'
+                ? { timePickerSoundEnabled: validPrefs.timePickerSoundEnabled }
+                : {}),
               createdAt: validPrefs.createdAt,
               updatedAt: validPrefs.updatedAt,
             }
@@ -786,6 +915,8 @@ export async function restoreWorkspaceBackup(
       database.onboardingStates,
       database.attendanceRecords,
       database.attendanceAuditLogs,
+      database.dttrTemplates,
+      database.dttrDocuments,
     ],
     async () => {
       const allWorkspaces = await database.workspaces.toArray();
@@ -828,6 +959,8 @@ export async function restoreWorkspaceBackup(
         await database.onboardingStates.where('workspaceId').equals(sameKeyRecord.id).delete();
         await database.attendanceRecords.where('workspaceId').equals(sameKeyRecord.id).delete();
         await database.attendanceAuditLogs.where('workspaceId').equals(sameKeyRecord.id).delete();
+        await database.dttrTemplates.where('workspaceId').equals(sameKeyRecord.id).delete();
+        await database.dttrDocuments.where('workspaceId').equals(sameKeyRecord.id).delete();
       }
 
       const restoredWorkspace: WorkspaceRecord = {
@@ -854,6 +987,11 @@ export async function restoreWorkspaceBackup(
         id: existingPref ? existingPref.id : generateWorkspaceId(),
         workspaceId: targetWorkspaceId,
         themePreference: validated.preferences.themePreference,
+        ...(typeof validated.preferences.timePickerSoundEnabled === 'boolean'
+          ? { timePickerSoundEnabled: validated.preferences.timePickerSoundEnabled }
+          : existingPref?.timePickerSoundEnabled !== undefined
+            ? { timePickerSoundEnabled: existingPref.timePickerSoundEnabled }
+            : {}),
         createdAt: validated.preferences.createdAt,
         updatedAt: now,
       };
@@ -966,6 +1104,57 @@ export async function restoreWorkspaceBackup(
             ...log,
             workspaceId: targetWorkspaceId,
           });
+        }
+      }
+
+      // Restore DTTR templates and generated documents if present (compatible with older backups)
+      const dttrBackup = validated.extensions?.dttr;
+      if (dttrBackup) {
+        await database.dttrTemplates.where('workspaceId').equals(targetWorkspaceId).delete();
+        await database.dttrDocuments.where('workspaceId').equals(targetWorkspaceId).delete();
+
+        const seenTemplateIds = new Set<string>();
+        for (const tpl of dttrBackup.templates) {
+          if (seenTemplateIds.has(tpl.id)) continue;
+          seenTemplateIds.add(tpl.id);
+          const restoredTpl: DttrTemplateRecord = {
+            id: tpl.id,
+            workspaceId: targetWorkspaceId,
+            name: tpl.name,
+            fileName: tpl.fileName,
+            fileSize: tpl.fileSize,
+            pageCount: tpl.pageCount,
+            pdfData: base64ToArrayBuffer(tpl.pdfBase64),
+            hasFormFields: tpl.hasFormFields,
+            formFieldNames: tpl.formFieldNames,
+            mappings: tpl.mappings,
+            createdAt: tpl.createdAt,
+            updatedAt: tpl.updatedAt,
+          };
+          await database.dttrTemplates.put(restoredTpl);
+        }
+
+        const seenDocIds = new Set<string>();
+        for (const doc of dttrBackup.documents) {
+          if (seenDocIds.has(doc.id)) continue;
+          seenDocIds.add(doc.id);
+          const restoredDoc: DttrDocumentRecord = {
+            id: doc.id,
+            workspaceId: targetWorkspaceId,
+            templateId: doc.templateId,
+            templateName: doc.templateName,
+            name: doc.name,
+            dateFrom: doc.dateFrom,
+            dateTo: doc.dateTo,
+            fileSize: doc.fileSize,
+            pageCount: doc.pageCount,
+            pdfData: base64ToArrayBuffer(doc.pdfBase64),
+            totalRenderedHours: doc.totalRenderedHours,
+            cumulativeOjtHours: doc.cumulativeOjtHours,
+            recordsIncluded: doc.recordsIncluded,
+            createdAt: doc.createdAt,
+          };
+          await database.dttrDocuments.put(restoredDoc);
         }
       }
 

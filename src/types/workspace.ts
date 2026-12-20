@@ -1,4 +1,5 @@
 import type { TempusBackupAttendance } from './attendance';
+import type { TempusBackupDttr } from './dttr';
 import type { TempusBackupOnboarding } from './onboarding';
 import type { ThemePreference } from './theme';
 
@@ -16,6 +17,7 @@ export interface AppPreferencesRecord {
   id: string;
   workspaceId: string;
   themePreference: ThemePreference;
+  timePickerSoundEnabled?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -31,6 +33,7 @@ export interface TempusBackupWorkspace {
 
 export interface TempusBackupPreferences {
   themePreference: ThemePreference;
+  timePickerSoundEnabled?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -38,6 +41,7 @@ export interface TempusBackupPreferences {
 export interface TempusBackupExtensions {
   onboarding?: TempusBackupOnboarding;
   attendance?: TempusBackupAttendance;
+  dttr?: TempusBackupDttr;
   [key: string]: unknown;
 }
 

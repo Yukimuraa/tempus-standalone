@@ -9,13 +9,23 @@ import {
   Pencil,
   Upload,
 } from 'lucide-react';
+import { IosSwitch } from '../../components/attendance/IosSwitch';
 import { Button } from '../../components/common/Button';
 import { ThemeToggle } from '../../components/common/ThemeToggle';
 import { PageLayout } from '../../components/layout/PageLayout';
 import { RestoreBackupModal } from '../../components/workspace/RestoreBackupModal';
 import { useWorkspace } from '../../hooks/useWorkspace';
 import { downloadBackupFile, exportWorkspaceBackup } from '../../services/backupService';
-import { MAX_WORKSPACE_NAME_LENGTH, renameWorkspace } from '../../services/workspaceService';
+import {
+  isTimePickerSoundEnabled,
+  playTimePickerTick,
+  setTimePickerSoundEnabledCache,
+} from '../../services/timePickerSound';
+import {
+  MAX_WORKSPACE_NAME_LENGTH,
+  renameWorkspace,
+  updateWorkspaceTimePickerSound,
+} from '../../services/workspaceService';
 import styles from './SettingsPage.module.css';
 
 interface StatusFeedback {
@@ -49,6 +59,23 @@ export function SettingsPage() {
   const [isExporting, setIsExporting] = useState(false);
   const [backupStatus, setBackupStatus] = useState<StatusFeedback | null>(null);
   const [restoreOpen, setRestoreOpen] = useState(false);
+
+  const soundEnabled = preferences?.timePickerSoundEnabled ?? isTimePickerSoundEnabled();
+
+  const handleToggleTimePickerSound = async (nextEnabled: boolean) => {
+    setTimePickerSoundEnabledCache(nextEnabled);
+    if (nextEnabled) {
+      playTimePickerTick(true);
+    }
+    try {
+      if (workspace) {
+        const updatedPrefs = await updateWorkspaceTimePickerSound(workspace.id, nextEnabled);
+        setActiveWorkspaceState(workspace, updatedPrefs);
+      }
+    } catch {
+      // Keep cached preference usable even if DB write fails transiently
+    }
+  };
 
   if (!workspace) {
     return null;
@@ -284,6 +311,25 @@ export function SettingsPage() {
               </p>
             </div>
             <ThemeToggle variant="segmented" />
+          </div>
+        </section>
+
+        {/* Time Picker Sound Section */}
+        <section className={styles.card} aria-labelledby="sound-settings-heading">
+          <div className={styles.inlineRow}>
+            <div className={styles.cardTitleGroup}>
+              <h2 id="sound-settings-heading" className={styles.cardTitle}>
+                Time Picker Sound
+              </h2>
+              <p className={styles.cardDesc}>
+                Play a subtle sound when scrolling through time.
+              </p>
+            </div>
+            <IosSwitch
+              checked={soundEnabled}
+              onChange={(next) => void handleToggleTimePickerSound(next)}
+              ariaLabel="Time Picker Sound"
+            />
           </div>
         </section>
 

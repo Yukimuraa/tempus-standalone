@@ -307,3 +307,40 @@ export async function updateWorkspaceThemePreference(
     return next;
   });
 }
+
+/**
+ * Updates or creates the timePickerSoundEnabled preference for a workspace in appPreferences.
+ */
+export async function updateWorkspaceTimePickerSound(
+  workspaceId: string,
+  enabled: boolean,
+  database: TempusDatabase = db,
+): Promise<AppPreferencesRecord> {
+  return database.transaction('rw', database.workspaces, database.appPreferences, async () => {
+    const workspace = await database.workspaces.get(workspaceId);
+    if (!workspace || !isValidWorkspace(workspace)) {
+      throw new WorkspaceNotFoundError('Workspace not found for preference update.');
+    }
+
+    const now = new Date().toISOString();
+    const existing = await database.appPreferences.where('workspaceId').equals(workspaceId).first();
+
+    const next: AppPreferencesRecord = existing
+      ? {
+          ...existing,
+          timePickerSoundEnabled: enabled,
+          updatedAt: now,
+        }
+      : {
+          id: generateWorkspaceId(),
+          workspaceId,
+          themePreference: 'system',
+          timePickerSoundEnabled: enabled,
+          createdAt: now,
+          updatedAt: now,
+        };
+
+    await database.appPreferences.put(next);
+    return next;
+  });
+}

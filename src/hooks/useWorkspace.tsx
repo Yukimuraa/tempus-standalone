@@ -8,6 +8,7 @@ import React, {
   useState,
 } from 'react';
 import { getWorkspaceOnboardingBundle } from '../services/onboardingService';
+import { setTimePickerSoundEnabledCache } from '../services/timePickerSound';
 import {
   getActiveWorkspace,
   getWorkspacePreferences,
@@ -91,6 +92,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       if (nextPreferences) {
         syncedThemeRef.current = nextPreferences.themePreference;
         setPreference(nextPreferences.themePreference);
+        setTimePickerSoundEnabledCache(nextPreferences.timePickerSoundEnabled ?? true);
       } else {
         syncedThemeRef.current = null;
       }
@@ -118,6 +120,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
 
       if (activePrefs) {
         syncedThemeRef.current = activePrefs.themePreference;
+        setTimePickerSoundEnabledCache(activePrefs.timePickerSoundEnabled ?? true);
         setPreference(activePrefs.themePreference);
       } else {
         syncedThemeRef.current = null;
