@@ -4,6 +4,7 @@ import {
   calculateDttrRangeSummary,
   resolveDttrFieldValue,
   type DttrDataContext,
+  type PdfTextItemBounds,
 } from './dttrFields';
 
 export const MAX_DTTR_PDF_BYTES = 15 * 1024 * 1024; // 15 MB
@@ -28,6 +29,7 @@ export interface GeneratedPdfResult {
   totalRenderedHours: number;
   cumulativeOjtHours: number;
   recordsIncluded: number;
+  filledFieldsCount?: number;
 }
 
 /**
@@ -137,28 +139,203 @@ export interface RenderedPageDimensions {
   pageCount: number;
 }
 
+interface ActiveCanvasRender {
+  requestId: number;
+  renderTask: { cancel: () => void; promise: Promise<unknown> } | null;
+  loadingTask: { destroy: () => Promise<void> } | null;
+  settled: Promise<void>;
+}
+
+const activeCanvasRenders = new WeakMap<HTMLCanvasElement, ActiveCanvasRender>();
+
+/**
+ * Identifies normal PDF.js cancellation / abort errors so they are never surfaced as UI failures.
+ */
+export function isPdfRenderCancelledError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const candidate = err as { name?: string; message?: string };
+  if (candidate.name === 'RenderingCancelledException' || candidate.name === 'AbortError') {
+    return true;
+  }
+  return (
+    typeof candidate.message === 'string' &&
+    /rendering cancelled|render cancelled|aborted/i.test(candidate.message)
+  );
+}
+
+/**
+ * Cancels any active PDF.js render operation bound to the given canvas element.
+ */
+export function cancelCanvasRender(canvas: HTMLCanvasElement | null): void {
+  if (!canvas) return;
+  const active = activeCanvasRenders.get(canvas);
+  if (!active) return;
+  active.requestId += 1;
+  try {
+    active.renderTask?.cancel();
+  } catch {
+    // Already settled or cancelled
+  }
+  if (active.loadingTask) {
+    void active.loadingTask.destroy().catch(() => {
+      // Ignore cleanup errors from already-destroyed tasks
+    });
+  }
+}
+
+export interface PdfRenderFitOptions {
+  /** Maximum available CSS width in px to fit the PDF page proportionally */
+  maxWidth?: number;
+  /** Maximum available CSS height in px to fit the PDF page proportionally */
+  maxHeight?: number;
+  /** Device pixel ratio override (defaults to clamped window.devicePixelRatio) */
+  devicePixelRatio?: number;
+}
+
+/**
+ * Computes proportional display dimensions and backing canvas dimensions
+ * from a PDF page's natural size and available container bounds.
+ * Never stretches, crops, or distorts the original page aspect ratio.
+ */
+export function computeProportionalPageDimensions(
+  pageWidth: number,
+  pageHeight: number,
+  fallbackScale: number,
+  fit?: PdfRenderFitOptions,
+): {
+  displayScale: number;
+  displayWidth: number;
+  displayHeight: number;
+  dpr: number;
+  backingWidth: number;
+  backingHeight: number;
+} {
+  const safeW = Math.max(1, pageWidth);
+  const safeH = Math.max(1, pageHeight);
+
+  const widthScale = fit?.maxWidth && fit.maxWidth > 0 ? fit.maxWidth / safeW : Infinity;
+  const heightScale = fit?.maxHeight && fit.maxHeight > 0 ? fit.maxHeight / safeH : Infinity;
+  const minBound = Math.min(widthScale, heightScale);
+
+  const displayScale = Number.isFinite(minBound)
+    ? Math.max(0.1, minBound)
+    : Math.max(0.1, fallbackScale);
+
+  const rawDpr =
+    fit?.devicePixelRatio ??
+    (typeof window !== 'undefined' && typeof window.devicePixelRatio === 'number'
+      ? window.devicePixelRatio
+      : 1);
+  const dpr = Math.max(1, Math.min(rawDpr || 1, 2));
+
+  const displayWidth = Math.max(1, Math.round(safeW * displayScale));
+  const displayHeight = Math.max(1, Math.round(safeH * displayScale));
+
+  return {
+    displayScale,
+    displayWidth,
+    displayHeight,
+    dpr,
+    backingWidth: Math.max(1, Math.ceil(displayWidth * dpr)),
+    backingHeight: Math.max(1, Math.ceil(displayHeight * dpr)),
+  };
+}
+
 /**
  * Renders a single PDF page onto a canvas element offline using the bundled pdf.js worker.
+ * Strictly serializes render operations per canvas: any previous RenderTask is cancelled
+ * and awaited to settle before starting a new render on the same canvas.
+ * Preserves exact original PDF aspect ratio on both backing buffer and CSS display size.
  */
 export async function renderPdfPageToCanvas(
   pdfData: ArrayBuffer,
   pageIndex: number,
   canvas: HTMLCanvasElement,
   scale: number = 1.4,
-): Promise<RenderedPageDimensions> {
-  const pdfjs = await loadPdfJsOffline();
-  const loadingTask = pdfjs.getDocument({
-    data: new Uint8Array(pdfData.slice(0)),
+  signal?: AbortSignal,
+  fit?: PdfRenderFitOptions,
+): Promise<RenderedPageDimensions | null> {
+  const prev = activeCanvasRenders.get(canvas);
+  const requestId = (prev?.requestId ?? 0) + 1;
+
+  // Cancel any in-flight task on this canvas immediately
+  if (prev) {
+    try {
+      prev.renderTask?.cancel();
+    } catch {
+      // Ignore
+    }
+  }
+
+  let resolveSettled: (() => void) | null = null;
+  const settled = new Promise<void>((resolve) => {
+    resolveSettled = resolve;
   });
-  const pdfDoc = await loadingTask.promise;
+
+  const entry: ActiveCanvasRender = {
+    requestId,
+    renderTask: null,
+    loadingTask: null,
+    settled,
+  };
+  activeCanvasRenders.set(canvas, entry);
+
+  const isStale = () =>
+    Boolean(signal?.aborted) || activeCanvasRenders.get(canvas)?.requestId !== requestId;
+
+  const onAbort = () => {
+    if (activeCanvasRenders.get(canvas)?.requestId === requestId) {
+      entry.requestId += 1;
+      try {
+        entry.renderTask?.cancel();
+      } catch {
+        // Ignore
+      }
+      if (entry.loadingTask) {
+        void entry.loadingTask.destroy().catch(() => {});
+      }
+    }
+  };
+  signal?.addEventListener('abort', onAbort, { once: true });
+
+  let loadingTask: { promise: Promise<import('pdfjs-dist').PDFDocumentProxy>; destroy: () => Promise<void> } | null = null;
 
   try {
+    // Wait for the previous render on this canvas to completely settle before touching it
+    if (prev) {
+      await prev.settled.catch(() => {});
+    }
+
+    if (isStale()) return null;
+
+    const pdfjs = await loadPdfJsOffline();
+    if (isStale()) return null;
+
+    loadingTask = pdfjs.getDocument({
+      data: new Uint8Array(pdfData.slice(0)),
+    });
+    entry.loadingTask = loadingTask;
+
+    const pdfDoc = await loadingTask.promise;
+    if (isStale()) return null;
+
     const safePageNumber = Math.max(1, Math.min(pdfDoc.numPages, pageIndex + 1));
     const page = await pdfDoc.getPage(safePageNumber);
-    const viewport = page.getViewport({ scale });
+    if (isStale()) return null;
 
-    canvas.width = Math.ceil(viewport.width);
-    canvas.height = Math.ceil(viewport.height);
+    const baseViewport = page.getViewport({ scale: 1 });
+    const dims = computeProportionalPageDimensions(
+      baseViewport.width,
+      baseViewport.height,
+      scale,
+      fit,
+    );
+    const renderViewport = page.getViewport({ scale: dims.displayScale * dims.dpr });
+
+    canvas.width = dims.backingWidth;
+    canvas.height = dims.backingHeight;
+    canvas.style.width = `${dims.displayWidth}px`;
+    canvas.style.height = `${dims.displayHeight}px`;
 
     const context = canvas.getContext('2d');
     if (!context) {
@@ -167,19 +344,41 @@ export async function renderPdfPageToCanvas(
 
     context.clearRect(0, 0, canvas.width, canvas.height);
 
-    await page.render({
+    const renderTask = page.render({
       canvas,
       canvasContext: context,
-      viewport,
-    }).promise;
+      viewport: renderViewport,
+    });
+    entry.renderTask = renderTask;
+
+    await renderTask.promise;
+    if (isStale()) return null;
 
     return {
-      width: viewport.width,
-      height: viewport.height,
+      width: dims.displayWidth,
+      height: dims.displayHeight,
       pageCount: pdfDoc.numPages,
     };
+  } catch (err) {
+    if (isStale() || isPdfRenderCancelledError(err)) {
+      return null;
+    }
+    throw err;
   } finally {
-    await loadingTask.destroy();
+    signal?.removeEventListener('abort', onAbort);
+    if (entry.renderTask) {
+      entry.renderTask = null;
+    }
+    if (loadingTask) {
+      entry.loadingTask = null;
+      await loadingTask.destroy().catch(() => {});
+    }
+    if (resolveSettled) {
+      (resolveSettled as () => void)();
+    }
+    if (activeCanvasRenders.get(canvas) === entry) {
+      activeCanvasRenders.delete(canvas);
+    }
   }
 }
 
@@ -264,6 +463,9 @@ export async function generateDttrPdfBuffer(
     form = null;
   }
 
+  let filledCount = 0;
+  let formFieldUsed = false;
+
   for (const mapping of template.mappings) {
     const value = resolveDttrFieldValue(
       mapping.fieldKey,
@@ -276,6 +478,8 @@ export async function generateDttrPdfBuffer(
       try {
         const textField = form.getTextField(mapping.formFieldName);
         textField.setText(value);
+        formFieldUsed = true;
+        if (value) filledCount += 1;
         continue;
       } catch {
         // Fall through to overlay drawing if the named field isn't a writable text field
@@ -285,10 +489,20 @@ export async function generateDttrPdfBuffer(
     if (mapping.pageIndex >= 0 && mapping.pageIndex < pageCount) {
       const page = doc.getPage(mapping.pageIndex);
       drawTextInBox(page, value, mapping, helvetica);
+      if (value) filledCount += 1;
     }
   }
 
-  const savedBytes = await doc.save();
+  // Ensure filled AcroForm fields render visibly in PDF.js previews, downloads, and print dialogs
+  if (form && formFieldUsed) {
+    try {
+      form.updateFieldAppearances(helvetica);
+    } catch {
+      // Ignore unsupported custom widget appearances; values remain stored in the form
+    }
+  }
+
+  const savedBytes = await doc.save({ updateFieldAppearances: Boolean(formFieldUsed) });
   const pdfData = savedBytes.buffer.slice(
     savedBytes.byteOffset,
     savedBytes.byteOffset + savedBytes.byteLength,
@@ -301,7 +515,57 @@ export async function generateDttrPdfBuffer(
     totalRenderedHours: summary.totalRenderedHours,
     cumulativeOjtHours: summary.cumulativeOjtHours,
     recordsIncluded: summary.recordsIncluded,
+    filledFieldsCount: filledCount,
   };
+}
+
+/**
+ * Extracts text spans with normalized top-left bounding coordinates from a PDF
+ * so flat (non-fillable) templates can be auto-mapped to Tempus onboarding & attendance data.
+ * Returns [] gracefully when a PDF is scanned image-only or PDF.js is unavailable.
+ */
+export async function extractPdfTextItems(pdfData: ArrayBuffer): Promise<PdfTextItemBounds[]> {
+  try {
+    const pdfjs = await loadPdfJsOffline();
+    const loadingTask = pdfjs.getDocument({
+      data: new Uint8Array(pdfData.slice(0)),
+    });
+    const pdfDoc = await loadingTask.promise;
+    const results: PdfTextItemBounds[] = [];
+
+    try {
+      for (let pageNumber = 1; pageNumber <= pdfDoc.numPages; pageNumber += 1) {
+        const page = await pdfDoc.getPage(pageNumber);
+        const viewport = page.getViewport({ scale: 1 });
+        const content = await page.getTextContent();
+
+        for (const item of content.items) {
+          if (!('str' in item) || typeof item.str !== 'string') continue;
+          const text = item.str.trim();
+          if (!text) continue;
+          const tx = item.transform;
+          const pdfX = tx[4];
+          const pdfY = tx[5];
+          const heightPx = Math.max(8, item.height || Math.abs(tx[3]) || 10);
+          const widthPx = Math.max(10, item.width || text.length * heightPx * 0.5);
+
+          results.push({
+            text,
+            pageIndex: pageNumber - 1,
+            x: Math.max(0, Math.min(1, pdfX / viewport.width)),
+            y: Math.max(0, Math.min(1, 1 - (pdfY + heightPx) / viewport.height)),
+            width: Math.max(0.01, Math.min(1, widthPx / viewport.width)),
+            height: Math.max(0.01, Math.min(0.1, heightPx / viewport.height)),
+          });
+        }
+      }
+      return results;
+    } finally {
+      await loadingTask.destroy().catch(() => {});
+    }
+  } catch {
+    return [];
+  }
 }
 
 /**

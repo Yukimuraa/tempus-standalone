@@ -268,6 +268,7 @@ describe('Phase 5: DTTR & PDF Template System', () => {
     const generated = await generateDttrPdfBuffer(mapped, ctx);
     expect(generated.pageCount).toBe(2);
     expect(generated.totalRenderedHours).toBe(8);
+    expect(generated.filledFieldsCount).toBe(2);
     expect(generated.fileSize).toBeGreaterThan(0);
 
     // Confirm AcroForm field was filled

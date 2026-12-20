@@ -1,41 +1,124 @@
 .previewWrap {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   width: 100%;
+}
+
+.viewerFullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 250;
+  background-color: var(--bg-surface);
+  padding: 14px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.viewerFullscreen .canvasScroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none !important;
 }
 
 .pageToolbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 6px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background-color: var(--bg-surface);
+}
+
+.toolbarGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   flex-wrap: wrap;
 }
 
+.toolBtn {
+  border: 1px solid var(--border);
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  border-radius: 7px;
+  min-height: 30px;
+  padding: 0 8px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  transition: border-color 120ms ease, background-color 120ms ease, color 120ms ease;
+}
+
+.toolBtn:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+.toolBtn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.toolBtnActive {
+  border-color: var(--accent);
+  background-color: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.zoomSelect {
+  min-height: 30px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 0.76rem;
+  font-weight: 700;
+  padding: 0 6px;
+  cursor: pointer;
+}
+
 .pageIndicator {
-  font-size: 0.82rem;
+  font-size: 0.78rem;
   font-weight: 700;
   color: var(--text-secondary);
+  padding: 0 4px;
+  white-space: nowrap;
 }
 
 .canvasScroll {
   position: relative;
   overflow: auto;
-  border-radius: 12px;
+  border-radius: 10px;
   border: 1px solid var(--border);
-  background-color: var(--bg-subtle);
-  padding: 12px;
+  background-color: #e2e8f0;
+  padding: 16px;
   display: flex;
+  align-items: flex-start;
   justify-content: center;
+  min-height: 260px;
+}
+
+:global(html[data-theme='dark']) .canvasScroll {
+  background-color: #0b1220;
 }
 
 .canvas {
   display: block;
-  max-width: 100%;
-  height: auto;
-  border-radius: 4px;
-  box-shadow: var(--shadow-sm);
+  flex: 0 0 auto;
+  object-fit: contain;
+  margin: auto;
+  border-radius: 3px;
+  border: 1px solid rgba(15, 23, 42, 0.14);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
   background-color: #ffffff;
 }
 

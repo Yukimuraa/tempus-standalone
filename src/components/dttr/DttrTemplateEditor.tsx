@@ -16,7 +16,11 @@ import {
   getDttrFieldDefinition,
   getUnavailableDttrFields,
 } from '../../services/dttrFields';
-import { renderPdfPageToCanvas } from '../../services/dttrPdfService';
+import {
+  cancelCanvasRender,
+  isPdfRenderCancelledError,
+  renderPdfPageToCanvas,
+} from '../../services/dttrPdfService';
 import { generateWorkspaceId } from '../../services/workspaceKey';
 import type {
   DttrFieldAlignment,
@@ -31,6 +35,7 @@ interface DttrTemplateEditorProps {
   template: DttrTemplateRecord;
   profile: OjtProfileRecord | null;
   onSaveMappings: (mappings: DttrFieldMapping[]) => Promise<void>;
+  onMappingsChange?: (mappings: DttrFieldMapping[]) => void;
   onClose: () => void;
 }
 
@@ -56,6 +61,7 @@ export function DttrTemplateEditor({
   template,
   profile,
   onSaveMappings,
+  onMappingsChange,
   onClose,
 }: DttrTemplateEditorProps) {
   const [pageIndex, setPageIndex] = useState(0);
@@ -69,28 +75,54 @@ export function DttrTemplateEditor({
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const stageOuterRef = useRef<HTMLDivElement | null>(null);
+  const [availableWidth, setAvailableWidth] = useState<number>(0);
 
   useEffect(() => {
+    const el = stageOuterRef.current;
+    if (!el) return;
+    const updateWidth = () => {
+      const inner = Math.max(0, Math.floor(el.clientWidth - 24));
+      setAvailableWidth((prev) => (Math.abs(prev - inner) > 4 ? inner : prev));
+    };
+    updateWidth();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(updateWidth);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    setPageIndex(0);
     setMappings(template.mappings);
     setSelectedId(template.mappings[0]?.id ?? null);
   }, [template.id, template.mappings]);
 
   useEffect(() => {
-    let cancelled = false;
+    onMappingsChange?.(mappings);
+  }, [mappings, onMappingsChange]);
+
+  useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
+    const controller = new AbortController();
     setRenderError(null);
 
-    renderPdfPageToCanvas(template.pdfData, pageIndex, canvas, 1.25).catch((err: unknown) => {
-      if (!cancelled) {
+    const fit = availableWidth > 0 ? { maxWidth: availableWidth } : undefined;
+    renderPdfPageToCanvas(template.pdfData, pageIndex, canvas, 1.25, controller.signal, fit).catch(
+      (err: unknown) => {
+        if (controller.signal.aborted || isPdfRenderCancelledError(err)) {
+          return;
+        }
         setRenderError(err instanceof Error ? err.message : 'Unable to render PDF page.');
-      }
-    });
+      },
+    );
 
     return () => {
-      cancelled = true;
+      controller.abort();
+      cancelCanvasRender(canvas);
     };
-  }, [template.pdfData, pageIndex]);
+  }, [template.pdfData, pageIndex, availableWidth]);
 
   useEffect(() => {
     if (!dragState) return;
@@ -253,7 +285,7 @@ export function DttrTemplateEditor({
             <span>{renderError}</span>
           </div>
         ) : (
-          <div className={styles.stageOuter}>
+          <div ref={stageOuterRef} className={styles.stageOuter}>
             <div ref={stageRef} className={styles.stageRelative}>
               <canvas ref={canvasRef} className={styles.canvas} />
               <div className={styles.overlayLayer}>

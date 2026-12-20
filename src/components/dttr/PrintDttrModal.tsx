@@ -1,25 +1,33 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
+  CheckCircle2,
   Download,
-  ExternalLink,
   FileText,
   Printer,
-  Upload,
+  RefreshCw,
+  SlidersHorizontal,
   UploadCloud,
   X,
 } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
 import { Button } from '../common/Button';
+import { DttrTemplateEditor } from './DttrTemplateEditor';
 import { PdfCanvasPreview } from './PdfCanvasPreview';
-import { calculateDttrRangeSummary } from '../../services/dttrFields';
+import { autoPopulateUploadedDtr } from '../../services/dttrAutoPopulate';
 import {
   downloadPdfBuffer,
+  formatFileSize,
   generateDttrPdfBuffer,
+  inspectPdfTemplate,
+  validatePdfFileMeta,
 } from '../../services/dttrPdfService';
-import { listDttrTemplates, uploadDttrTemplate } from '../../services/dttrService';
+import {
+  saveDttrDocument,
+  saveDttrTemplateMappings,
+  uploadDttrTemplate,
+} from '../../services/dttrService';
 import {
   buildSystemDttrMonthData,
   generateSystemDttrPdfBuffer,
@@ -27,11 +35,31 @@ import {
   SYSTEM_TEMPLATE_NAME,
 } from '../../services/dttrSystemTemplate';
 import type { AttendanceRecord } from '../../types/attendance';
-import type { DttrTemplateRecord } from '../../types/dttr';
+import type { DttrFieldMapping, DttrTemplateRecord } from '../../types/dttr';
 import type { OjtProfileRecord } from '../../types/onboarding';
 import styles from './PrintDttrModal.module.css';
 
-type ModalStep = 'choose' | 'system' | 'upload';
+type ModalStep = 'choose' | 'system' | 'upload_preview' | 'upload_result' | 'upload_advanced_map';
+
+interface PendingPdfUpload {
+  fileName: string;
+  fileSize: number;
+  pdfData: ArrayBuffer;
+  pageCount: number;
+  hasFormFields: boolean;
+  formFieldNames: string[];
+}
+
+interface CompletedUploadedPdf {
+  pdfData: ArrayBuffer;
+  pageCount: number;
+  fileName: string;
+  totalRenderedHours: number;
+  recordsIncluded: number;
+  placedCount: number;
+  recognizedFields: string[];
+  warnings: string[];
+}
 
 interface PrintDttrModalProps {
   isOpen: boolean;
@@ -39,6 +67,24 @@ interface PrintDttrModalProps {
   profile: OjtProfileRecord | null;
   records: AttendanceRecord[];
   onClose: () => void;
+}
+
+function readFileAsArrayBuffer(file: File): Promise<ArrayBuffer> {
+  if (typeof file.arrayBuffer === 'function') {
+    return file.arrayBuffer();
+  }
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (reader.result instanceof ArrayBuffer) {
+        resolve(reader.result);
+      } else {
+        reject(new Error('Unable to read PDF file data.'));
+      }
+    };
+    reader.onerror = () => reject(reader.error ?? new Error('Unable to read PDF file data.'));
+    reader.readAsArrayBuffer(file);
+  });
 }
 
 function triggerPdfPrint(pdfData: ArrayBuffer, fileName: string): void {
@@ -76,8 +122,8 @@ export function PrintDttrModal({
   records,
   onClose,
 }: PrintDttrModalProps) {
-  const navigate = useNavigate();
   const now = useMemo(() => new Date(), []);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [step, setStep] = useState<ModalStep>('choose');
   const [month, setMonth] = useState<number>(now.getMonth());
@@ -99,51 +145,26 @@ export function PrintDttrModal({
   const [isBusy, setIsBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Uploaded template state
-  const [templates, setTemplates] = useState<DttrTemplateRecord[]>([]);
-  const [selectedTemplateId, setSelectedTemplateId] = useState('');
-  const [uploadName, setUploadName] = useState('');
-  const [uploadFile, setUploadFile] = useState<File | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const [dateFrom, setDateFrom] = useState(
-    `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`,
-  );
-  const [dateTo, setDateTo] = useState(
-    `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`,
-  );
-  const [uploadedPreview, setUploadedPreview] = useState<{
-    pdfData: ArrayBuffer;
-    pageCount: number;
-    fileName: string;
-  } | null>(null);
+  // Direct Upload Your Own Template state
+  const [pendingUpload, setPendingUpload] = useState<PendingPdfUpload | null>(null);
+  const [templateName, setTemplateName] = useState('');
+  const [activeTemplate, setActiveTemplate] = useState<DttrTemplateRecord | null>(null);
+  const [liveMappings, setLiveMappings] = useState<DttrFieldMapping[]>([]);
+  const [completedPdf, setCompletedPdf] = useState<CompletedUploadedPdf | null>(null);
 
   useEffect(() => {
     if (isOpen) {
       setStep('choose');
       setError(null);
       setShowHeaderEditor(false);
-      setUploadedPreview(null);
+      setPendingUpload(null);
+      setTemplateName('');
+      setActiveTemplate(null);
+      setLiveMappings([]);
+      setCompletedPdf(null);
       setAgencyAndDepartment(defaultAgency);
     }
   }, [isOpen, defaultAgency]);
-
-  const loadTemplates = useCallback(async () => {
-    try {
-      const list = await listDttrTemplates(workspaceId);
-      setTemplates(list);
-      setSelectedTemplateId((prev) =>
-        prev && list.some((t) => t.id === prev) ? prev : list[0]?.id ?? '',
-      );
-    } catch {
-      // Non-fatal
-    }
-  }, [workspaceId]);
-
-  useEffect(() => {
-    if (isOpen && step === 'upload') {
-      void loadTemplates();
-    }
-  }, [isOpen, step, loadTemplates]);
 
   const availableYears = useMemo(() => {
     const years = new Set<number>([now.getFullYear(), now.getFullYear() - 1, now.getFullYear() + 1]);
@@ -159,17 +180,200 @@ export function PrintDttrModal({
     [records, month, year],
   );
 
-  const selectedUploadedTemplate = useMemo(
-    () => templates.find((t) => t.id === selectedTemplateId) ?? null,
-    [templates, selectedTemplateId],
-  );
-
-  const uploadedRangeSummary = useMemo(
-    () => calculateDttrRangeSummary(records, dateFrom, dateTo),
-    [records, dateFrom, dateTo],
-  );
-
   if (!isOpen) return null;
+
+  const openNativeFilePicker = () => {
+    setError(null);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+      fileInputRef.current.click();
+    }
+  };
+
+  const handleNativeFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setError(null);
+    if (!file.name.trim().toLowerCase().endsWith('.pdf')) {
+      setError('Only PDF (.pdf) template files are supported.');
+      e.target.value = '';
+      return;
+    }
+
+    setIsBusy(true);
+    try {
+      const buffer = await readFileAsArrayBuffer(file);
+      validatePdfFileMeta(file.name, file.size, buffer);
+      const inspection = await inspectPdfTemplate(buffer);
+
+      setPendingUpload({
+        fileName: file.name,
+        fileSize: file.size,
+        pdfData: buffer,
+        pageCount: inspection.pageCount,
+        hasFormFields: inspection.hasFormFields,
+        formFieldNames: inspection.formFieldNames,
+      });
+      setTemplateName(file.name.replace(/\.pdf$/i, ''));
+      setActiveTemplate(null);
+      setCompletedPdf(null);
+      setStep('upload_preview');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to read the selected PDF file.');
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
+  const runAutoPopulateForPeriod = async (
+    tpl: DttrTemplateRecord,
+    targetMonth: number,
+    targetYear: number,
+    saveDocumentRecord: boolean,
+  ) => {
+    const result = await autoPopulateUploadedDtr({
+      pdfData: tpl.pdfData,
+      profile,
+      studentName,
+      allRecords: records,
+      month: targetMonth,
+      year: targetYear,
+    });
+
+    const periodLabel = `${getMonthName(targetMonth)} ${targetYear}`;
+    const docLabel = `${tpl.name} (${periodLabel})`;
+    const fileName = `${docLabel.replace(/[^a-zA-Z0-9._-]+/g, '-')}.pdf`;
+
+    if (saveDocumentRecord) {
+      const dateFrom = `${targetYear}-${String(targetMonth + 1).padStart(2, '0')}-01`;
+      const daysInTarget = new Date(targetYear, targetMonth + 1, 0).getDate();
+      const dateTo = `${targetYear}-${String(targetMonth + 1).padStart(2, '0')}-${String(daysInTarget).padStart(2, '0')}`;
+      await saveDttrDocument(workspaceId, {
+        templateId: tpl.id,
+        templateName: tpl.name,
+        name: docLabel,
+        dateFrom,
+        dateTo,
+        pdfData: result.pdfData,
+        pageCount: result.pageCount,
+        totalRenderedHours: result.totalRenderedHours,
+        cumulativeOjtHours: result.cumulativeOjtHours,
+        recordsIncluded: result.recordsIncluded,
+      });
+    }
+
+    setCompletedPdf({
+      pdfData: result.pdfData,
+      pageCount: result.pageCount,
+      fileName,
+      totalRenderedHours: result.totalRenderedHours,
+      recordsIncluded: result.recordsIncluded,
+      placedCount: result.placedCount,
+      recognizedFields: result.recognizedFields,
+      warnings: result.warnings,
+    });
+  };
+
+  const handleContinueAutoPopulate = async () => {
+    if (!pendingUpload) return;
+    setError(null);
+    setIsBusy(true);
+    try {
+      const savedTemplate = await uploadDttrTemplate(workspaceId, {
+        name: templateName.trim() || pendingUpload.fileName.replace(/\.pdf$/i, ''),
+        fileName: pendingUpload.fileName,
+        pdfData: pendingUpload.pdfData,
+      });
+      setActiveTemplate(savedTemplate);
+      await runAutoPopulateForPeriod(savedTemplate, month, year, true);
+      setStep('upload_result');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to populate uploaded DTR template.');
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
+  const handlePeriodChangeOnResult = async (nextMonth: number, nextYear: number) => {
+    setMonth(nextMonth);
+    setYear(nextYear);
+    if (!activeTemplate) return;
+    setError(null);
+    setIsBusy(true);
+    try {
+      await runAutoPopulateForPeriod(activeTemplate, nextMonth, nextYear, false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to refresh PDF preview.');
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
+  const handleSaveAdvancedMappings = async (mappings: DttrFieldMapping[]) => {
+    if (!activeTemplate) return;
+    setError(null);
+    try {
+      const updated = await saveDttrTemplateMappings(workspaceId, activeTemplate.id, mappings);
+      setActiveTemplate(updated);
+      setLiveMappings(updated.mappings);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to save field mappings.');
+    }
+  };
+
+  const handleGenerateFromAdvanced = async () => {
+    if (!activeTemplate) return;
+    const mappingsToUse = liveMappings.length > 0 ? liveMappings : activeTemplate.mappings;
+    if (mappingsToUse.length === 0) {
+      setError('Add at least one field mapping before generating.');
+      return;
+    }
+    setError(null);
+    setIsBusy(true);
+    try {
+      const synced = await saveDttrTemplateMappings(workspaceId, activeTemplate.id, mappingsToUse);
+      setActiveTemplate(synced);
+      const daysInTarget = new Date(year, month + 1, 0).getDate();
+      const dateFrom = `${year}-${String(month + 1).padStart(2, '0')}-01`;
+      const dateTo = `${year}-${String(month + 1).padStart(2, '0')}-${String(daysInTarget).padStart(2, '0')}`;
+      const generated = await generateDttrPdfBuffer(synced, {
+        profile,
+        studentName,
+        allRecords: records,
+        dateFrom,
+        dateTo,
+      });
+      const fileName = `${synced.name.replace(/[^a-zA-Z0-9._-]+/g, '-')}-${getMonthName(month)}-${year}.pdf`;
+      await saveDttrDocument(workspaceId, {
+        templateId: synced.id,
+        templateName: synced.name,
+        name: `${synced.name} (${getMonthName(month)} ${year})`,
+        dateFrom,
+        dateTo,
+        pdfData: generated.pdfData,
+        pageCount: generated.pageCount,
+        totalRenderedHours: generated.totalRenderedHours,
+        cumulativeOjtHours: generated.cumulativeOjtHours,
+        recordsIncluded: generated.recordsIncluded,
+      });
+      setCompletedPdf({
+        pdfData: generated.pdfData,
+        pageCount: generated.pageCount,
+        fileName,
+        totalRenderedHours: generated.totalRenderedHours,
+        recordsIncluded: generated.recordsIncluded,
+        placedCount: generated.filledFieldsCount ?? 0,
+        recognizedFields: synced.mappings.map((m) => m.label),
+        warnings: [],
+      });
+      setStep('upload_result');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to generate PDF.');
+    } finally {
+      setIsBusy(false);
+    }
+  };
 
   const systemPdfFileName = `Tempus-DTTR-${getMonthName(month)}-${year}.pdf`;
 
@@ -206,66 +410,27 @@ export function PrintDttrModal({
     }
   };
 
-  const handleUploadTemplate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!uploadFile) {
-      setError('Please choose a PDF (.pdf) template file.');
-      return;
-    }
-    setError(null);
-    setIsBusy(true);
-    try {
-      const buffer = await uploadFile.arrayBuffer();
-      const created = await uploadDttrTemplate(workspaceId, {
-        name: uploadName.trim() || uploadFile.name.replace(/\.pdf$/i, ''),
-        fileName: uploadFile.name,
-        pdfData: buffer,
-      });
-      setUploadName('');
-      setUploadFile(null);
-      if (fileInputRef.current) fileInputRef.current.value = '';
-      await loadTemplates();
-      setSelectedTemplateId(created.id);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to upload PDF template.');
-    } finally {
-      setIsBusy(false);
-    }
-  };
+  const headerTitle =
+    step === 'choose'
+      ? 'Choose Your DTTR Template'
+      : step === 'system'
+        ? 'Print System DTTR Template'
+        : step === 'upload_preview'
+          ? 'Preview Selected PDF Template'
+          : step === 'upload_advanced_map'
+            ? 'Advanced Field Mapping'
+            : 'Automatically Populated DTR Preview';
 
-  const handleUploadedAction = async (mode: 'preview' | 'download' | 'print') => {
-    if (!selectedUploadedTemplate) {
-      setError('Please select or upload a PDF template first.');
-      return;
-    }
-    if (dateFrom && dateTo && dateTo < dateFrom) {
-      setError('End date must not be earlier than start date.');
-      return;
-    }
-    setError(null);
-    setIsBusy(true);
-    try {
-      const generated = await generateDttrPdfBuffer(selectedUploadedTemplate, {
-        profile,
-        studentName,
-        allRecords: records,
-        dateFrom,
-        dateTo,
-      });
-      const fileName = `${selectedUploadedTemplate.name.replace(/[^a-zA-Z0-9._-]+/g, '-')}-${dateFrom || 'all'}.pdf`;
-      setUploadedPreview({
-        pdfData: generated.pdfData,
-        pageCount: generated.pageCount,
-        fileName,
-      });
-      if (mode === 'download') downloadPdfBuffer(generated.pdfData, fileName);
-      if (mode === 'print') triggerPdfPrint(generated.pdfData, fileName);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to generate PDF from template.');
-    } finally {
-      setIsBusy(false);
-    }
-  };
+  const headerSubtitle =
+    step === 'choose'
+      ? 'Select a template to generate your Daily Time & Tasks Record.'
+      : step === 'system'
+        ? 'Standard OJT Daily Time & Tasks Record system template.'
+        : step === 'upload_preview'
+          ? 'Confirm this PDF, then click Continue to automatically populate it with your Tempus records.'
+          : step === 'upload_advanced_map'
+            ? 'Optional manual coordinate adjustment for custom or scanned PDFs.'
+            : 'Review your automatically populated uploaded DTR before downloading or printing.';
 
   return (
     <div
@@ -277,26 +442,28 @@ export function PrintDttrModal({
         if (!isBusy) onClose();
       }}
     >
+      {/* Hidden native PDF file picker triggered directly by Upload Your Own Template card */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".pdf,application/pdf"
+        data-testid="upload-template-file-input"
+        style={{ display: 'none' }}
+        onClick={(e) => e.stopPropagation()}
+        onChange={(e) => void handleNativeFileChange(e)}
+      />
+
       <div
         className={`${styles.dialog} ${step === 'choose' ? styles.dialogNarrow : ''}`}
+        style={step !== 'choose' ? { maxWidth: 1120 } : undefined}
         onClick={(e) => e.stopPropagation()}
       >
         <div className={styles.header}>
           <div>
             <h2 id="print-dttr-modal-title" className={styles.title}>
-              {step === 'choose'
-                ? 'Choose Your DTTR Template'
-                : step === 'system'
-                  ? 'Print System DTTR Template'
-                  : 'Upload Your Own Template'}
+              {headerTitle}
             </h2>
-            <p className={styles.subtitle}>
-              {step === 'choose'
-                ? 'Select a template to generate your Daily Time & Tasks Record.'
-                : step === 'system'
-                  ? 'Standard OJT Daily Time & Tasks Record system template.'
-                  : 'Select an existing uploaded PDF template or upload a new one.'}
-            </p>
+            <p className={styles.subtitle}>{headerSubtitle}</p>
           </div>
           <button
             type="button"
@@ -312,7 +479,7 @@ export function PrintDttrModal({
         <div className={styles.body}>
           {error && (
             <div className={styles.statusError} role="alert">
-              <AlertTriangle size={16} aria-hidden="true" />
+              <AlertTriangle size={16} style={{ flexShrink: 0 }} aria-hidden="true" />
               <span>{error}</span>
             </div>
           )}
@@ -344,10 +511,7 @@ export function PrintDttrModal({
               <button
                 type="button"
                 className={styles.choiceCard}
-                onClick={() => {
-                  setError(null);
-                  setStep('upload');
-                }}
+                onClick={openNativeFilePicker}
               >
                 <span className={styles.choiceIcon}>
                   <UploadCloud size={22} aria-hidden="true" />
@@ -357,14 +521,14 @@ export function PrintDttrModal({
                   Upload a DTTR/DTR PDF template provided by your college or training agency.
                 </span>
                 <span className={styles.choiceAction}>
-                  <span>Choose or Upload PDF</span>
+                  <span>Choose PDF File</span>
                   <ArrowRight size={14} aria-hidden="true" />
                 </span>
               </button>
             </div>
           )}
 
-          {/* STEP 2A: SYSTEM TEMPLATE */}
+          {/* STEP 2A: SYSTEM TEMPLATE (unchanged) */}
           {step === 'system' && (
             <>
               <div className={styles.controlsCard}>
@@ -630,179 +794,238 @@ export function PrintDttrModal({
             </>
           )}
 
-          {/* STEP 2B: UPLOAD YOUR OWN TEMPLATE */}
-          {step === 'upload' && (
+          {/* STEP 2B: DIRECT UPLOAD PREVIEW (no manual mapping properties!) */}
+          {step === 'upload_preview' && pendingUpload && (
             <>
-              <form className={styles.controlsCard} onSubmit={(e) => void handleUploadTemplate(e)}>
-                <div className={styles.uploadGrid}>
-                  <div className={styles.field}>
-                    <label htmlFor="modal-tpl-name" className={styles.label}>
-                      New Template Name
-                    </label>
-                    <input
-                      id="modal-tpl-name"
-                      type="text"
-                      className={styles.input}
-                      placeholder="e.g., College DTTR Form"
-                      value={uploadName}
-                      onChange={(e) => setUploadName(e.target.value)}
-                    />
-                  </div>
-                  <div className={styles.field}>
-                    <label htmlFor="modal-tpl-file" className={styles.label}>
-                      PDF Template (.pdf)
-                    </label>
-                    <input
-                      ref={fileInputRef}
-                      id="modal-tpl-file"
-                      type="file"
-                      accept=".pdf,application/pdf"
-                      className={styles.input}
-                      style={{ paddingTop: 5 }}
-                      onChange={(e) => setUploadFile(e.target.files?.[0] ?? null)}
-                    />
-                  </div>
-                  <Button type="submit" variant="primary" size="sm" disabled={isBusy}>
-                    <Upload size={14} aria-hidden="true" />
-                    <span>Upload</span>
-                  </Button>
-                </div>
-              </form>
-
               <div className={styles.controlsCard}>
-                <div className={styles.headerEditorGrid} style={{ borderTop: 'none', paddingTop: 0 }}>
-                  <div className={styles.field}>
-                    <label htmlFor="modal-select-tpl" className={styles.label}>
-                      Uploaded Template
-                    </label>
-                    <select
-                      id="modal-select-tpl"
-                      className={styles.select}
-                      value={selectedTemplateId}
-                      onChange={(e) => {
-                        setSelectedTemplateId(e.target.value);
-                        setUploadedPreview(null);
-                      }}
-                    >
-                      {templates.length === 0 ? (
-                        <option value="">No uploaded templates yet</option>
-                      ) : (
-                        templates.map((t) => (
-                          <option key={t.id} value={t.id}>
-                            {t.name} ({t.mappings.length} mapped)
+                <div className={styles.summaryStrip}>
+                  <span>
+                    File: <strong>{pendingUpload.fileName}</strong> ·{' '}
+                    <strong>{pendingUpload.pageCount}</strong>{' '}
+                    {pendingUpload.pageCount === 1 ? 'page' : 'pages'} ·{' '}
+                    {formatFileSize(pendingUpload.fileSize)}
+                  </span>
+                  <span className={styles.summaryTotal}>
+                    Ready to auto-populate {monthData.daysRecorded} day(s) for {getMonthName(month)}{' '}
+                    {year}
+                  </span>
+                </div>
+                <div className={styles.controlsRow}>
+                  <div className={styles.controlsLeft}>
+                    <div className={styles.field}>
+                      <label htmlFor="up-preview-month" className={styles.label}>
+                        Month
+                      </label>
+                      <select
+                        id="up-preview-month"
+                        className={styles.select}
+                        value={month}
+                        onChange={(e) => setMonth(Number(e.target.value))}
+                      >
+                        {MONTHS.map((m) => (
+                          <option key={m.value} value={m.value}>
+                            {m.label}
                           </option>
-                        ))
-                      )}
-                    </select>
+                        ))}
+                      </select>
+                    </div>
+                    <div className={styles.field}>
+                      <label htmlFor="up-preview-year" className={styles.label}>
+                        Year
+                      </label>
+                      <select
+                        id="up-preview-year"
+                        className={styles.select}
+                        value={year}
+                        onChange={(e) => setYear(Number(e.target.value))}
+                      >
+                        {availableYears.map((y) => (
+                          <option key={y} value={y}>
+                            {y}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className={styles.field}>
+                      <label htmlFor="up-preview-student" className={styles.label}>
+                        Student Name (optional)
+                      </label>
+                      <input
+                        id="up-preview-student"
+                        type="text"
+                        className={styles.input}
+                        placeholder="Enter full name"
+                        value={studentName}
+                        onChange={(e) => setStudentName(e.target.value)}
+                      />
+                    </div>
                   </div>
-                  <div className={styles.field}>
-                    <label htmlFor="modal-up-student" className={styles.label}>
-                      Student Name (optional)
-                    </label>
-                    <input
-                      id="modal-up-student"
-                      type="text"
-                      className={styles.input}
-                      value={studentName}
-                      onChange={(e) => setStudentName(e.target.value)}
-                    />
+                </div>
+              </div>
+
+              <PdfCanvasPreview
+                pdfData={pendingUpload.pdfData}
+                pageCount={pendingUpload.pageCount}
+                maxHeight={520}
+              />
+            </>
+          )}
+
+          {/* STEP 2C: AUTOMATICALLY POPULATED DTR PREVIEW */}
+          {step === 'upload_result' && completedPdf && (
+            <>
+              <div className={styles.controlsCard}>
+                <div className={styles.controlsRow}>
+                  <div className={styles.controlsLeft}>
+                    <div className={styles.field}>
+                      <label htmlFor="up-result-month" className={styles.label}>
+                        Select Month
+                      </label>
+                      <select
+                        id="up-result-month"
+                        className={styles.select}
+                        value={month}
+                        disabled={isBusy}
+                        onChange={(e) => void handlePeriodChangeOnResult(Number(e.target.value), year)}
+                      >
+                        {MONTHS.map((m) => (
+                          <option key={m.value} value={m.value}>
+                            {m.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className={styles.field}>
+                      <label htmlFor="up-result-year" className={styles.label}>
+                        Select Year
+                      </label>
+                      <select
+                        id="up-result-year"
+                        className={styles.select}
+                        value={year}
+                        disabled={isBusy}
+                        onChange={(e) => void handlePeriodChangeOnResult(month, Number(e.target.value))}
+                      >
+                        {availableYears.map((y) => (
+                          <option key={y} value={y}>
+                            {y}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
                   </div>
-                  <div className={styles.field}>
-                    <label htmlFor="modal-up-from" className={styles.label}>
-                      From Date
-                    </label>
-                    <input
-                      id="modal-up-from"
-                      type="date"
-                      className={styles.input}
-                      value={dateFrom}
-                      onChange={(e) => setDateFrom(e.target.value)}
-                    />
-                  </div>
-                  <div className={styles.field}>
-                    <label htmlFor="modal-up-to" className={styles.label}>
-                      To Date
-                    </label>
-                    <input
-                      id="modal-up-to"
-                      type="date"
-                      className={styles.input}
-                      value={dateTo}
-                      onChange={(e) => setDateTo(e.target.value)}
-                    />
+                  <div className={styles.controlsRight}>
+                    {activeTemplate && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={isBusy}
+                        onClick={() => setStep('upload_advanced_map')}
+                      >
+                        <SlidersHorizontal size={14} aria-hidden="true" />
+                        <span>Advanced Mapping</span>
+                      </Button>
+                    )}
                   </div>
                 </div>
 
                 <div className={styles.summaryStrip}>
-                  <span>
-                    Records in range: <strong>{uploadedRangeSummary.recordsIncluded}</strong>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                    <CheckCircle2 size={15} style={{ color: 'var(--accent)' }} aria-hidden="true" />
+                    <strong>{completedPdf.fileName}</strong>
+                    {completedPdf.placedCount > 0 && (
+                      <span>· {completedPdf.placedCount} value(s) auto-filled</span>
+                    )}
                   </span>
                   <span className={styles.summaryTotal}>
-                    Rendered: {uploadedRangeSummary.totalRenderedHours.toFixed(1)} hrs
+                    {completedPdf.recordsIncluded} day(s) ·{' '}
+                    {completedPdf.totalRenderedHours.toFixed(1)} hrs
                   </span>
                 </div>
 
-                <div className={styles.controlsRight}>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    disabled={isBusy || !selectedUploadedTemplate || uploadedRangeSummary.recordsIncluded === 0}
-                    onClick={() => void handleUploadedAction('preview')}
-                  >
-                    Preview PDF
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => {
-                      onClose();
-                      navigate('/app/reports');
-                    }}
-                  >
-                    <ExternalLink size={14} aria-hidden="true" />
-                    <span>Open Field Mapping</span>
-                  </Button>
-                </div>
+                {completedPdf.warnings.length > 0 && (
+                  <div className={styles.statusError} role="status" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 4 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700 }}>
+                      <AlertTriangle size={15} aria-hidden="true" />
+                      <span>Recognition notice</span>
+                    </div>
+                    {completedPdf.warnings.map((w) => (
+                      <span key={w} style={{ fontSize: '0.8rem', fontWeight: 500 }}>
+                        • {w}
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
 
-              {uploadedRangeSummary.recordsIncluded === 0 ? (
-                <div className={styles.emptyNotice}>
-                  <FileText size={26} aria-hidden="true" />
-                  <h3 className={styles.emptyTitle}>No records in selected date range</h3>
-                  <p>Adjust the date range or log your training hours first.</p>
-                </div>
-              ) : uploadedPreview ? (
-                <PdfCanvasPreview
-                  pdfData={uploadedPreview.pdfData}
-                  pageCount={uploadedPreview.pageCount}
-                  maxHeight={460}
-                />
-              ) : null}
+              <PdfCanvasPreview
+                pdfData={completedPdf.pdfData}
+                pageCount={completedPdf.pageCount}
+                maxHeight={560}
+              />
             </>
+          )}
+
+          {/* OPTIONAL ADVANCED MAPPING (never shown in standard flow) */}
+          {step === 'upload_advanced_map' && activeTemplate && (
+            <DttrTemplateEditor
+              template={activeTemplate}
+              profile={profile}
+              onSaveMappings={handleSaveAdvancedMappings}
+              onMappingsChange={setLiveMappings}
+              onClose={() => setStep('upload_result')}
+            />
           )}
         </div>
 
         <div className={styles.footer}>
           <div>
-            {step !== 'choose' && (
+            {step === 'system' && (
+              <Button variant="ghost" size="sm" disabled={isBusy} onClick={() => setStep('choose')}>
+                <ArrowLeft size={14} aria-hidden="true" />
+                <span>Back</span>
+              </Button>
+            )}
+            {step === 'upload_preview' && (
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={isBusy}
+                onClick={openNativeFilePicker}
+              >
+                <RefreshCw size={14} aria-hidden="true" />
+                <span>Choose Another File</span>
+              </Button>
+            )}
+            {step === 'upload_result' && (
               <Button
                 variant="ghost"
                 size="sm"
                 disabled={isBusy}
-                onClick={() => {
-                  setError(null);
-                  setStep('choose');
-                }}
+                onClick={() => setStep('upload_preview')}
               >
                 <ArrowLeft size={14} aria-hidden="true" />
                 <span>Back</span>
               </Button>
             )}
+            {step === 'upload_advanced_map' && (
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={isBusy}
+                onClick={() => setStep('upload_result')}
+              >
+                <ArrowLeft size={14} aria-hidden="true" />
+                <span>Back to Preview</span>
+              </Button>
+            )}
           </div>
+
           <div className={styles.footerRight}>
             <Button variant="secondary" size="sm" disabled={isBusy} onClick={onClose}>
-              Close
+              {step === 'upload_preview' ? 'Cancel' : 'Close'}
             </Button>
+
             {step === 'system' && monthData.daysRecorded > 0 && (
               <>
                 <Button
@@ -825,30 +1048,53 @@ export function PrintDttrModal({
                 </Button>
               </>
             )}
-            {step === 'upload' &&
-              selectedUploadedTemplate &&
-              uploadedRangeSummary.recordsIncluded > 0 && (
-                <>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    disabled={isBusy}
-                    onClick={() => void handleUploadedAction('download')}
-                  >
-                    <Download size={14} aria-hidden="true" />
-                    <span>Download PDF</span>
-                  </Button>
-                  <Button
-                    variant="accent"
-                    size="sm"
-                    disabled={isBusy}
-                    onClick={() => void handleUploadedAction('print')}
-                  >
-                    <Printer size={14} aria-hidden="true" />
-                    <span>Print PDF</span>
-                  </Button>
-                </>
-              )}
+
+            {step === 'upload_preview' && pendingUpload && (
+              <Button
+                variant="accent"
+                size="sm"
+                disabled={isBusy}
+                onClick={() => void handleContinueAutoPopulate()}
+              >
+                <span>{isBusy ? 'Populating…' : 'Continue'}</span>
+                <ArrowRight size={14} aria-hidden="true" />
+              </Button>
+            )}
+
+            {step === 'upload_result' && completedPdf && (
+              <>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={isBusy}
+                  onClick={() => downloadPdfBuffer(completedPdf.pdfData, completedPdf.fileName)}
+                >
+                  <Download size={14} aria-hidden="true" />
+                  <span>Download PDF</span>
+                </Button>
+                <Button
+                  variant="accent"
+                  size="sm"
+                  disabled={isBusy}
+                  onClick={() => triggerPdfPrint(completedPdf.pdfData, completedPdf.fileName)}
+                >
+                  <Printer size={14} aria-hidden="true" />
+                  <span>Print PDF</span>
+                </Button>
+              </>
+            )}
+
+            {step === 'upload_advanced_map' && activeTemplate && (
+              <Button
+                variant="accent"
+                size="sm"
+                disabled={isBusy}
+                onClick={() => void handleGenerateFromAdvanced()}
+              >
+                <Printer size={14} aria-hidden="true" />
+                <span>{isBusy ? 'Generating…' : 'Generate & Preview PDF'}</span>
+              </Button>
+            )}
           </div>
         </div>
       </div>

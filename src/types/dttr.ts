@@ -18,7 +18,9 @@ export type DttrFieldKey =
   | 'attendance.afternoonTimeIn'
   | 'attendance.afternoonTimeOut'
   | 'attendance.dailyTotalHours'
-  | 'attendance.cumulativeHours';
+  | 'attendance.cumulativeHours'
+  | 'attendance.morningTask'
+  | 'attendance.afternoonTask';
 
 export type DttrFieldAlignment = 'left' | 'center' | 'right';
 
