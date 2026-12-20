@@ -25,6 +25,7 @@ import {
   createDefaultOnboardingFormData,
   OnboardingValidationError,
   saveOnboardingProgress,
+  validateAcademicStep,
   validateAllOnboardingSteps,
   validateOnboardingStep,
 } from '../../services/onboardingService';
@@ -116,7 +117,10 @@ export function OnboardingPage() {
 
   const handleNext = () => {
     setSubmitError(null);
-    const stepErrors = validateOnboardingStep(currentStep, formData);
+    const stepErrors =
+      currentStep === 2
+        ? validateAcademicStep(formData.academic, { requireStudentFullName: true })
+        : validateOnboardingStep(currentStep, formData);
     if (Object.keys(stepErrors).length > 0) {
       setErrors(stepErrors);
       return;
@@ -142,7 +146,10 @@ export function OnboardingPage() {
     setSubmitError(null);
 
     if (targetStep > currentStep && currentStep < 4) {
-      const stepErrors = validateOnboardingStep(currentStep, formData);
+      const stepErrors =
+      currentStep === 2
+        ? validateAcademicStep(formData.academic, { requireStudentFullName: true })
+        : validateOnboardingStep(currentStep, formData);
       if (Object.keys(stepErrors).length > 0) {
         setErrors(stepErrors);
         return;

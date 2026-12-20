@@ -135,7 +135,11 @@ function validateAcademicObject(raw: unknown): AcademicInfoData {
       throw new BackupValidationError(`Backup academic field "${key}" must be a string.`);
     }
   }
+  if (raw.studentFullName !== undefined && typeof raw.studentFullName !== 'string') {
+    throw new BackupValidationError('Backup academic field "studentFullName" must be a string.');
+  }
   return {
+    ...(typeof raw.studentFullName === 'string' ? { studentFullName: raw.studentFullName } : {}),
     schoolName: raw.schoolName as string,
     collegeOrDepartment: raw.collegeOrDepartment as string,
     courseProgram: raw.courseProgram as string,

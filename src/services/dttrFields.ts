@@ -293,7 +293,7 @@ export function resolveDttrFieldValue(
 
   switch (fieldKey) {
     case 'student.name':
-      return studentName.trim();
+      return studentName.trim() || profile?.academic.studentFullName?.trim() || '';
     case 'student.id':
       return profile?.academic.studentId?.trim() ?? '';
     case 'student.school':
@@ -543,7 +543,7 @@ export function getUnavailableDttrFields(
     if (!value || !value.trim()) missing.push(key);
   };
 
-  check('student.name', studentName);
+  check('student.name', studentName?.trim() || profile?.academic.studentFullName);
   check('student.id', profile?.academic.studentId);
   check('student.school', profile?.academic.schoolName);
   check('student.department', profile?.academic.collegeOrDepartment);

@@ -52,6 +52,7 @@ export interface WorkingScheduleData {
 }
 
 export interface AcademicInfoData {
+  studentFullName?: string;
   schoolName: string;
   collegeOrDepartment: string;
   courseProgram: string;

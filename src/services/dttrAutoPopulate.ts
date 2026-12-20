@@ -7,12 +7,91 @@ import {
 } from './dttrFields';
 import { extractPdfTextItems, inspectPdfTemplate } from './dttrPdfService';
 import { buildSystemDttrMonthData, getMonthName } from './dttrSystemTemplate';
+import { formatTime12Hour, parseTimeToMinutes } from './scheduleCalculations';
 import type { AttendanceRecord } from '../types/attendance';
-import type { OjtProfileRecord } from '../types/onboarding';
+import type { OjtProfileRecord, WorkingScheduleData } from '../types/onboarding';
+
+export interface OfficialScheduleSlots {
+  amArrival: string;
+  amDeparture: string;
+  pmArrival: string;
+  pmDeparture: string;
+  isConfigured: boolean;
+}
+
+/**
+ * Derives Official Working Schedule AM/PM slots strictly from the saved Phase 3
+ * onboarding WorkingScheduleData — NEVER from actual attendance records.
+ * Returns blank strings when schedule is missing or flexible.
+ */
+export function deriveOfficialScheduleSlots(
+  schedule: WorkingScheduleData | null | undefined,
+): OfficialScheduleSlots {
+  if (!schedule || schedule.scheduleType !== 'fixed') {
+    return {
+      amArrival: '',
+      amDeparture: '',
+      pmArrival: '',
+      pmDeparture: '',
+      isConfigured: false,
+    };
+  }
+
+  const inMins = parseTimeToMinutes(schedule.defaultTimeIn);
+  const outMins = parseTimeToMinutes(schedule.defaultTimeOut);
+  if (inMins === null || outMins === null || outMins <= inMins) {
+    return {
+      amArrival: '',
+      amDeparture: '',
+      pmArrival: '',
+      pmDeparture: '',
+      isConfigured: false,
+    };
+  }
+
+  const amArrival = formatTime12Hour(schedule.defaultTimeIn);
+  const pmDeparture = formatTime12Hour(schedule.defaultTimeOut);
+
+  const breakMins =
+    Number.isFinite(schedule.defaultBreakMinutes) && schedule.defaultBreakMinutes > 0
+      ? Math.round(schedule.defaultBreakMinutes)
+      : 0;
+
+  if (breakMins === 0) {
+    return {
+      amArrival,
+      amDeparture: '',
+      pmArrival: '',
+      pmDeparture,
+      isConfigured: true,
+    };
+  }
+
+  // Standard lunch midpoint (e.g. 08:00–17:00 w/ 60m break -> 12:00 PM / 1:00 PM)
+  const rawMid = Math.round((inMins + outMins - breakMins) / 2);
+  const lunchStartMins = rawMid >= inMins && rawMid < outMins ? rawMid : inMins + 240;
+  const lunchEndMins = lunchStartMins + breakMins;
+
+  const to24 = (totalMins: number) => {
+    const clamped = ((totalMins % 1440) + 1440) % 1440;
+    const h = String(Math.floor(clamped / 60)).padStart(2, '0');
+    const m = String(clamped % 60).padStart(2, '0');
+    return `${h}:${m}`;
+  };
+
+  return {
+    amArrival,
+    amDeparture: formatTime12Hour(to24(lunchStartMins)),
+    pmArrival: formatTime12Hour(to24(lunchEndMins)),
+    pmDeparture,
+    isConfigured: true,
+  };
+}
 
 export interface AutoPopulateInput {
   pdfData: ArrayBuffer;
   profile: OjtProfileRecord | null;
+  workingSchedule?: WorkingScheduleData | null;
   studentName?: string;
   allRecords: AttendanceRecord[];
   month: number; // 0-indexed (0 = Jan, 11 = Dec)
@@ -255,7 +334,9 @@ function drawLeftInColumn(
 export async function autoPopulateUploadedDtr(
   input: AutoPopulateInput,
 ): Promise<AutoPopulateResult> {
-  const { pdfData, profile, studentName = '', allRecords, month, year } = input;
+  const { pdfData, profile, workingSchedule, studentName = '', allRecords, month, year } = input;
+  const resolvedStudentName = studentName.trim() || profile?.academic.studentFullName?.trim() || '';
+  const officialSchedule = deriveOfficialScheduleSlots(workingSchedule);
   const monthData = buildSystemDttrMonthData(allRecords, month, year);
   const dateFrom = `${year}-${String(month + 1).padStart(2, '0')}-01`;
   const dateTo = `${year}-${String(month + 1).padStart(2, '0')}-${String(monthData.daysInMonth).padStart(2, '0')}`;
@@ -281,7 +362,7 @@ export async function autoPopulateUploadedDtr(
         if (!m.formFieldName) continue;
         const val = resolveDttrFieldValue(
           m.fieldKey,
-          { profile, studentName, allRecords, dateFrom, dateTo },
+          { profile, studentName: resolvedStudentName, allRecords, dateFrom, dateTo },
           rangeSummary,
           m.attendanceRowIndex ?? 0,
         );
@@ -350,9 +431,9 @@ export async function autoPopulateUploadedDtr(
       if (item.y > headerLimitY) continue;
       const n = normalizeLabel(item.text);
 
-      if (!placedHeaderKinds.has('name') && /^(name|student\s*name|trainee\s*name)$/.test(n)) {
-        if (studentName.trim()) {
-          drawStaticHeaderAboveOrBeside(item, studentName, 'Student Name');
+      if (!placedHeaderKinds.has('name') && /^(name|full\s*name|student\s*name|trainee\s*name)$/.test(n)) {
+        if (resolvedStudentName) {
+          drawStaticHeaderAboveOrBeside(item, resolvedStudentName, 'Student Full Name');
           placedHeaderKinds.add('name');
         }
       } else if (!placedHeaderKinds.has('company') && /\b(company|industry|agency|hte)\b/.test(n) && !/supervisor/.test(n)) {
@@ -368,6 +449,27 @@ export async function autoPopulateUploadedDtr(
       } else if (!placedHeaderKinds.has('month') && /^month$/.test(n)) {
         drawStaticHeaderAboveOrBeside(item, `${getMonthName(month).toUpperCase()} ${year}`, 'Month');
         placedHeaderKinds.add('month');
+      } else if (
+        !placedHeaderKinds.has('officialSchedule') &&
+        /\b(official\s*hour|official\s*time|working\s*schedule|scheduled\s*time|am\s*schedule|pm\s*schedule)\b/.test(n)
+      ) {
+        if (officialSchedule.isConfigured) {
+          const scheduleText = [
+            officialSchedule.amArrival,
+            officialSchedule.amDeparture,
+            officialSchedule.pmArrival,
+            officialSchedule.pmDeparture,
+          ]
+            .filter(Boolean)
+            .join(' - ');
+          drawStaticHeaderAboveOrBeside(item, scheduleText, 'Official Working Schedule');
+          placedHeaderKinds.add('officialSchedule');
+        } else {
+          warnings.push(
+            'Official Working Schedule section detected, but no fixed onboarding schedule is configured. Leaving it blank.',
+          );
+          placedHeaderKinds.add('officialSchedule');
+        }
       }
     }
 

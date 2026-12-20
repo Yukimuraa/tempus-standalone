@@ -364,6 +364,7 @@ export function AttendancePage() {
         isOpen={printModalOpen}
         workspaceId={workspace.id}
         profile={ojtProfile}
+        workingSchedule={workingSchedule?.schedule ?? null}
         records={records}
         onClose={() => setPrintModalOpen(false)}
       />

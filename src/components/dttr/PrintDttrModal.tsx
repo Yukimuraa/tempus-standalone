@@ -15,7 +15,10 @@ import {
 import { Button } from '../common/Button';
 import { DttrTemplateEditor } from './DttrTemplateEditor';
 import { PdfCanvasPreview } from './PdfCanvasPreview';
-import { autoPopulateUploadedDtr } from '../../services/dttrAutoPopulate';
+import {
+  autoPopulateUploadedDtr,
+  deriveOfficialScheduleSlots,
+} from '../../services/dttrAutoPopulate';
 import {
   downloadPdfBuffer,
   formatFileSize,
@@ -36,7 +39,7 @@ import {
 } from '../../services/dttrSystemTemplate';
 import type { AttendanceRecord } from '../../types/attendance';
 import type { DttrFieldMapping, DttrTemplateRecord } from '../../types/dttr';
-import type { OjtProfileRecord } from '../../types/onboarding';
+import type { OjtProfileRecord, WorkingScheduleData } from '../../types/onboarding';
 import styles from './PrintDttrModal.module.css';
 
 type ModalStep = 'choose' | 'system' | 'upload_preview' | 'upload_result' | 'upload_advanced_map';
@@ -65,6 +68,7 @@ interface PrintDttrModalProps {
   isOpen: boolean;
   workspaceId: string;
   profile: OjtProfileRecord | null;
+  workingSchedule?: WorkingScheduleData | null;
   records: AttendanceRecord[];
   onClose: () => void;
 }
@@ -119,6 +123,7 @@ export function PrintDttrModal({
   isOpen,
   workspaceId,
   profile,
+  workingSchedule = null,
   records,
   onClose,
 }: PrintDttrModalProps) {
@@ -135,12 +140,18 @@ export function PrintDttrModal({
     [profile],
   );
 
-  const [studentName, setStudentName] = useState('');
+  const officialSlots = useMemo(
+    () => deriveOfficialScheduleSlots(workingSchedule),
+    [workingSchedule],
+  );
+  const savedStudentName = profile?.academic.studentFullName?.trim() ?? '';
+
+  const [studentName, setStudentName] = useState(savedStudentName);
   const [agencyAndDepartment, setAgencyAndDepartment] = useState(defaultAgency);
-  const [amArrival, setAmArrival] = useState('8:00 AM');
-  const [amDeparture, setAmDeparture] = useState('12:00 PM');
-  const [pmArrival, setPmArrival] = useState('1:00 PM');
-  const [pmDeparture, setPmDeparture] = useState('5:00 PM');
+  const [amArrival, setAmArrival] = useState(officialSlots.amArrival);
+  const [amDeparture, setAmDeparture] = useState(officialSlots.amDeparture);
+  const [pmArrival, setPmArrival] = useState(officialSlots.pmArrival);
+  const [pmDeparture, setPmDeparture] = useState(officialSlots.pmDeparture);
 
   const [isBusy, setIsBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -162,9 +173,14 @@ export function PrintDttrModal({
       setActiveTemplate(null);
       setLiveMappings([]);
       setCompletedPdf(null);
+      setStudentName(savedStudentName);
       setAgencyAndDepartment(defaultAgency);
+      setAmArrival(officialSlots.amArrival);
+      setAmDeparture(officialSlots.amDeparture);
+      setPmArrival(officialSlots.pmArrival);
+      setPmDeparture(officialSlots.pmDeparture);
     }
-  }, [isOpen, defaultAgency]);
+  }, [isOpen, defaultAgency, savedStudentName, officialSlots]);
 
   const availableYears = useMemo(() => {
     const years = new Set<number>([now.getFullYear(), now.getFullYear() - 1, now.getFullYear() + 1]);
@@ -235,6 +251,7 @@ export function PrintDttrModal({
     const result = await autoPopulateUploadedDtr({
       pdfData: tpl.pdfData,
       profile,
+      workingSchedule,
       studentName,
       allRecords: records,
       month: targetMonth,
@@ -477,6 +494,22 @@ export function PrintDttrModal({
         </div>
 
         <div className={styles.body}>
+          {!savedStudentName && step !== 'choose' && (
+            <div className={styles.summaryStrip} role="status">
+              <span>
+                Your <strong>Student Full Name</strong> is not saved yet. Complete it in your{' '}
+                <strong>OJT Profile</strong> so DTTR reports populate it automatically.
+              </span>
+              <a
+                href="/app/profile"
+                onClick={onClose}
+                style={{ fontWeight: 700, color: 'var(--accent-text)', textDecoration: 'underline' }}
+              >
+                Complete Profile
+              </a>
+            </div>
+          )}
+
           {error && (
             <div className={styles.statusError} role="alert">
               <AlertTriangle size={16} style={{ flexShrink: 0 }} aria-hidden="true" />

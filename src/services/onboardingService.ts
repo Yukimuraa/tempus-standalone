@@ -113,6 +113,7 @@ export function createDefaultOnboardingFormData(
       days: createDefaultDaySchedules(),
     },
     academic: {
+      studentFullName: '',
       schoolName: '',
       collegeOrDepartment: '',
       courseProgram: '',
@@ -171,6 +172,7 @@ export function normalizeOnboardingFormData(data: OnboardingFormData): Onboardin
       days,
     },
     academic: {
+      studentFullName: (data.academic.studentFullName ?? '').trim(),
       schoolName: data.academic.schoolName.trim(),
       collegeOrDepartment: data.academic.collegeOrDepartment.trim(),
       courseProgram: data.academic.courseProgram.trim(),
@@ -271,9 +273,15 @@ export function validateScheduleStep(data: WorkingScheduleData): Record<string, 
   return errors;
 }
 
-export function validateAcademicStep(data: AcademicInfoData): Record<string, string> {
+export function validateAcademicStep(
+  data: AcademicInfoData,
+  options?: { requireStudentFullName?: boolean },
+): Record<string, string> {
   const errors: Record<string, string> = {};
 
+  if (options?.requireStudentFullName && (data.studentFullName ?? '').trim().length < 2) {
+    errors['academic.studentFullName'] = 'Please enter your full name (e.g., Juan Dela Cruz).';
+  }
   if (data.schoolName.trim().length < 2) {
     errors['academic.schoolName'] = 'Please enter your school or university name.';
   }

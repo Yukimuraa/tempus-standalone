@@ -145,6 +145,12 @@ export function ReviewStep({ data, errors, onEditStep }: ReviewStepProps) {
           </div>
           <div className={styles.reviewGrid}>
             <div className={`${styles.reviewItem} ${styles.reviewItemWide}`}>
+              <span className={styles.reviewLabel}>Student Full Name</span>
+              <span className={styles.reviewValue}>
+                {displayOptional(data.academic.studentFullName ?? '')}
+              </span>
+            </div>
+            <div className={`${styles.reviewItem} ${styles.reviewItemWide}`}>
               <span className={styles.reviewLabel}>School / University</span>
               <span className={styles.reviewValue}>{displayOptional(data.academic.schoolName)}</span>
             </div>

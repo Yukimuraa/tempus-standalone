@@ -33,6 +33,27 @@ export function AcademicInfoStep({
 
       <div className={styles.gridTwo}>
         <div className={`${styles.field} ${styles.gridFull}`}>
+          <label htmlFor="academic-student-full-name" className={styles.label}>
+            Student Full Name <span className={styles.requiredMark}>*</span>
+          </label>
+          <input
+            id="academic-student-full-name"
+            type="text"
+            value={value.studentFullName ?? ''}
+            onChange={(event) => update('studentFullName', event.target.value)}
+            className={`${styles.input} ${
+              errors['academic.studentFullName'] ? styles.inputError : ''
+            }`}
+            placeholder="e.g., Juan Dela Cruz"
+          />
+          {errors['academic.studentFullName'] && (
+            <span className={styles.errorText} role="alert">
+              {errors['academic.studentFullName']}
+            </span>
+          )}
+        </div>
+
+        <div className={`${styles.field} ${styles.gridFull}`}>
           <label htmlFor="academic-school" className={styles.label}>
             School / University Name <span className={styles.requiredMark}>*</span>
           </label>
