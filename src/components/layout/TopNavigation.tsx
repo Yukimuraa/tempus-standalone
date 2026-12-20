@@ -60,7 +60,7 @@ export function TopNavigation({
     };
   }, [menuOpen]);
 
-  const initials = getInitials(workspace.traineeName || workspace.name);
+  const initials = getInitials(workspace.name);
 
   return (
     <header className={styles.header}>

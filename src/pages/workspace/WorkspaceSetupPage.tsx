@@ -5,22 +5,22 @@ import {
   CheckCircle2,
   FolderPlus,
   HardDrive,
-  Info,
   Upload,
-  X,
 } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { BrandLogo } from '../../components/common/BrandLogo';
 import { Button } from '../../components/common/Button';
 import { ThemeToggle } from '../../components/common/ThemeToggle';
+import { CreateWorkspaceModal } from '../../components/workspace/CreateWorkspaceModal';
+import { RestoreBackupModal } from '../../components/workspace/RestoreBackupModal';
 import { useWorkspace } from '../../hooks/useWorkspace';
 import styles from './WorkspaceSetupPage.module.css';
 
-type SetupActionNotice = 'create' | 'restore' | null;
-
 export function WorkspaceSetupPage() {
   const { workspace } = useWorkspace();
-  const [notice, setNotice] = useState<SetupActionNotice>(null);
+  const navigate = useNavigate();
+  const [createOpen, setCreateOpen] = useState(false);
+  const [restoreOpen, setRestoreOpen] = useState(false);
 
   return (
     <div className={styles.page}>
@@ -47,8 +47,8 @@ export function WorkspaceSetupPage() {
             <span className="tempus-section-eyebrow">Workspace Entry</span>
             <h1 className={styles.title}>Set Up Your Tempus Workspace</h1>
             <p className={styles.subtitle}>
-              Your workspace lives strictly inside local browser storage (IndexedDB). Choose how
-              you want to get started once workspace onboarding and backup tools are enabled.
+              Your workspace is stored locally inside this browser using IndexedDB. Create a new
+              local workspace or restore a previously exported Tempus JSON backup file.
             </p>
           </div>
 
@@ -58,10 +58,11 @@ export function WorkspaceSetupPage() {
                 <CheckCircle2 size={20} aria-hidden="true" />
                 <div>
                   <p className={styles.existingTitle}>
-                    Existing workspace detected: {workspace.name}
+                    Active workspace detected: {workspace.name}
                   </p>
                   <p className={styles.existingText}>
-                    Tempus will never overwrite or delete an existing workspace automatically.
+                    Tempus prevents creating duplicate active workspaces and will never overwrite
+                    your existing workspace without confirmation.
                   </p>
                 </div>
               </div>
@@ -81,12 +82,18 @@ export function WorkspaceSetupPage() {
                 Create New Workspace
               </h2>
               <p className={styles.optionDesc}>
-                Start fresh with a new local OJT workspace configured for your school, host
-                company, shift schedule, and required training hours.
+                Start fresh with a new local workspace on this browser and device. Generates a
+                unique ID and a human-readable Tempus workspace identifier.
               </p>
-              <Button variant="primary" size="md" fullWidth onClick={() => setNotice('create')}>
-                <span>Create New Workspace</span>
-                <ArrowRight size={16} aria-hidden="true" />
+              <Button
+                variant="primary"
+                size="md"
+                fullWidth
+                disabled={Boolean(workspace)}
+                onClick={() => setCreateOpen(true)}
+              >
+                <span>{workspace ? 'Workspace Already Active' : 'Create New Workspace'}</span>
+                {!workspace && <ArrowRight size={16} aria-hidden="true" />}
               </Button>
             </section>
 
@@ -98,54 +105,46 @@ export function WorkspaceSetupPage() {
                 Restore From Backup
               </h2>
               <p className={styles.optionDesc}>
-                Import a previously exported Tempus backup file to restore your attendance logs,
-                journal entries, and placement settings on this device.
+                Import a previously exported Tempus JSON backup file. Validates structure, shows a
+                summary, and asks for confirmation before changing anything.
               </p>
-              <Button variant="secondary" size="md" fullWidth onClick={() => setNotice('restore')}>
+              <Button
+                variant="secondary"
+                size="md"
+                fullWidth
+                onClick={() => setRestoreOpen(true)}
+              >
                 <span>Restore From Backup</span>
               </Button>
             </section>
           </div>
 
-          {notice && (
-            <div className={styles.noticeCard} role="status" aria-live="polite">
-              <div className={styles.noticeLeft}>
-                <div className={styles.noticeIcon}>
-                  <Info size={18} aria-hidden="true" />
-                </div>
-                <div>
-                  <h3 className={styles.noticeTitle}>
-                    {notice === 'create'
-                      ? 'Workspace Creation Arrives in Phase 2'
-                      : 'Backup Restore Arrives in a Later Phase'}
-                  </h3>
-                  <p className={styles.noticeText}>
-                    {notice === 'create'
-                      ? 'No workspace has been created yet. Phase 1 establishes the Dexie.js database foundation and routing shell; interactive onboarding and workspace key generation will be added in Phase 2.'
-                      : 'No backup file has been read or written. Schema validation, backup integrity checks, and safe import workflows will be implemented in a later phase.'}
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                className={styles.dismissBtn}
-                onClick={() => setNotice(null)}
-                aria-label="Dismiss notice"
-              >
-                <X size={16} aria-hidden="true" />
-              </button>
-            </div>
-          )}
-
           <p className={styles.footnote}>
             <HardDrive size={15} aria-hidden="true" />
             <span>
-              Phase 1 foundation mode · Local IndexedDB initialized safely without modifying any
-              records.
+              Local-first storage · Data stays on this browser and device without cloud sync.
             </span>
           </p>
         </div>
       </main>
+
+      <CreateWorkspaceModal
+        isOpen={createOpen}
+        onClose={() => setCreateOpen(false)}
+        onCreated={() => {
+          setCreateOpen(false);
+          navigate('/app/dashboard', { replace: true });
+        }}
+      />
+
+      <RestoreBackupModal
+        isOpen={restoreOpen}
+        onClose={() => setRestoreOpen(false)}
+        onRestored={() => {
+          setRestoreOpen(false);
+          navigate('/app/dashboard', { replace: true });
+        }}
+      />
     </div>
   );
 }

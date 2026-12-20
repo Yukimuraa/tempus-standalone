@@ -15,9 +15,9 @@ import {
   JournalPage,
   ProfilePage,
   ReportsPage,
-  SettingsPage,
   TimeLogsPage,
 } from '../pages/placeholders';
+import { SettingsPage } from '../pages/settings/SettingsPage';
 import { WorkspaceSetupPage } from '../pages/workspace/WorkspaceSetupPage';
 
 function RootEntryRoute() {
@@ -36,7 +36,7 @@ function ProtectedAppShell() {
   return <AppShell workspace={workspace} />;
 }
 
-export function AppRouter() {
+export function AppRoutes() {
   const { status, error, refreshWorkspace } = useWorkspace();
 
   if (status === 'loading') {
@@ -53,29 +53,35 @@ export function AppRouter() {
   }
 
   return (
+    <Routes>
+      <Route path="/" element={<RootEntryRoute />} />
+      <Route path="/landing" element={<LandingPage />} />
+      <Route path="/setup" element={<WorkspaceSetupPage />} />
+      <Route path="/about" element={<AboutPage />} />
+      <Route path="/privacy" element={<PrivacyPolicyPage />} />
+      <Route path="/terms" element={<TermsOfServicePage />} />
+      <Route path="/help" element={<HelpSupportPage />} />
+
+      <Route path="/app" element={<ProtectedAppShell />}>
+        <Route index element={<Navigate to="dashboard" replace />} />
+        <Route path="dashboard" element={<DashboardPage />} />
+        <Route path="time-logs" element={<TimeLogsPage />} />
+        <Route path="reports" element={<ReportsPage />} />
+        <Route path="calendar" element={<CalendarPage />} />
+        <Route path="journal" element={<JournalPage />} />
+        <Route path="profile" element={<ProfilePage />} />
+        <Route path="settings" element={<SettingsPage />} />
+      </Route>
+
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
+  );
+}
+
+export function AppRouter() {
+  return (
     <BrowserRouter>
-      <Routes>
-        <Route path="/" element={<RootEntryRoute />} />
-        <Route path="/landing" element={<LandingPage />} />
-        <Route path="/setup" element={<WorkspaceSetupPage />} />
-        <Route path="/about" element={<AboutPage />} />
-        <Route path="/privacy" element={<PrivacyPolicyPage />} />
-        <Route path="/terms" element={<TermsOfServicePage />} />
-        <Route path="/help" element={<HelpSupportPage />} />
-
-        <Route path="/app" element={<ProtectedAppShell />}>
-          <Route index element={<Navigate to="dashboard" replace />} />
-          <Route path="dashboard" element={<DashboardPage />} />
-          <Route path="time-logs" element={<TimeLogsPage />} />
-          <Route path="reports" element={<ReportsPage />} />
-          <Route path="calendar" element={<CalendarPage />} />
-          <Route path="journal" element={<JournalPage />} />
-          <Route path="profile" element={<ProfilePage />} />
-          <Route path="settings" element={<SettingsPage />} />
-        </Route>
-
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
+      <AppRoutes />
     </BrowserRouter>
   );
 }

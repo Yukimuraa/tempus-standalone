@@ -1,17 +1,159 @@
 import Dexie, { type EntityTable } from 'dexie';
-import type { WorkspaceRecord } from '../types/workspace';
+import { generateWorkspaceId, generateWorkspaceKey } from '../services/workspaceKey';
+import type { ThemePreference } from '../types/theme';
+import type { AppPreferencesRecord, WorkspaceRecord } from '../types/workspace';
 
 export const DATABASE_NAME = 'TempusStandaloneDB';
-export const CURRENT_SCHEMA_VERSION = 1;
+export const DATABASE_VERSION = 5;
+export const CURRENT_WORKSPACE_SCHEMA_VERSION = 2;
+
+interface LegacyV1WorkspaceRecord {
+  id?: number;
+  workspaceId?: string;
+  name?: string;
+  status?: 'active' | 'archived';
+  schemaVersion?: number;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+function getDefaultThemePreference(): ThemePreference {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const raw = window.localStorage.getItem('tempus-theme');
+      if (raw === 'light' || raw === 'dark' || raw === 'system') {
+        return raw;
+      }
+    }
+  } catch {
+    // Ignore storage read restrictions
+  }
+  return 'system';
+}
 
 export class TempusDatabase extends Dexie {
   workspaces!: EntityTable<WorkspaceRecord, 'id'>;
+  appPreferences!: EntityTable<AppPreferencesRecord, 'id'>;
 
-  constructor() {
-    super(DATABASE_NAME);
+  constructor(databaseName: string = DATABASE_NAME) {
+    super(databaseName);
 
-    this.version(CURRENT_SCHEMA_VERSION).stores({
+    // Phase 1 schema (kept intact for safe in-place upgrades)
+    this.version(1).stores({
       workspaces: '++id, &workspaceId, status, updatedAt',
+    });
+
+    // Migrate legacy v1 records into temporary table + initialize appPreferences
+    this.version(2)
+      .stores({
+        workspaces: '++id, &workspaceId, status, updatedAt',
+        workspaces_tmp: 'id',
+        appPreferences: 'id, &workspaceId, updatedAt',
+      })
+      .upgrade(async (tx) => {
+        const legacyTable = tx.table('workspaces');
+        const tmpTable = tx.table('workspaces_tmp');
+        const prefsTable = tx.table('appPreferences');
+
+        const legacyRecords = (await legacyTable.toArray()) as LegacyV1WorkspaceRecord[];
+        const now = new Date().toISOString();
+        const defaultTheme = getDefaultThemePreference();
+        const usedKeys = new Set<string>();
+        let assignedActive = false;
+
+        // Sort newest updatedAt first so only the latest legacy active workspace stays active
+        legacyRecords.sort((a, b) => {
+          const timeA = Date.parse(a.updatedAt || a.createdAt || '') || 0;
+          const timeB = Date.parse(b.updatedAt || b.createdAt || '') || 0;
+          return timeB - timeA;
+        });
+
+        for (const legacy of legacyRecords) {
+          const id =
+            typeof legacy.workspaceId === 'string' && legacy.workspaceId.trim().length > 0
+              ? legacy.workspaceId.trim()
+              : generateWorkspaceId();
+
+          let workspaceKey = generateWorkspaceKey();
+          while (usedKeys.has(workspaceKey)) {
+            workspaceKey = generateWorkspaceKey();
+          }
+          usedKeys.add(workspaceKey);
+
+          const name =
+            typeof legacy.name === 'string' && legacy.name.trim().length > 0
+              ? legacy.name.trim()
+              : 'My Tempus Workspace';
+
+          const createdAt =
+            typeof legacy.createdAt === 'string' && !Number.isNaN(Date.parse(legacy.createdAt))
+              ? legacy.createdAt
+              : now;
+          const updatedAt =
+            typeof legacy.updatedAt === 'string' && !Number.isNaN(Date.parse(legacy.updatedAt))
+              ? legacy.updatedAt
+              : createdAt;
+
+          const wantsActive = legacy.status === 'active' && !assignedActive;
+          if (wantsActive) {
+            assignedActive = true;
+          }
+
+          const migrated: WorkspaceRecord = {
+            id,
+            workspaceKey,
+            name,
+            createdAt,
+            updatedAt,
+            schemaVersion: CURRENT_WORKSPACE_SCHEMA_VERSION,
+            isActive: wantsActive,
+          };
+
+          await tmpTable.put(migrated);
+
+          const existingPref = await prefsTable.where('workspaceId').equals(id).first();
+          if (!existingPref) {
+            const pref: AppPreferencesRecord = {
+              id: generateWorkspaceId(),
+              workspaceId: id,
+              themePreference: defaultTheme,
+              createdAt,
+              updatedAt,
+            };
+            await prefsTable.put(pref);
+          }
+        }
+      });
+
+    // Drop legacy ++id workspaces store so it can be recreated with UUID string primary key
+    this.version(3).stores({
+      workspaces: null,
+      workspaces_tmp: 'id',
+      appPreferences: 'id, &workspaceId, updatedAt',
+    });
+
+    // Recreate workspaces with Phase 2 schema and copy migrated records back
+    // Note: boolean isActive is intentionally NOT indexed (invalid IndexedDB index key)
+    this.version(4)
+      .stores({
+        workspaces: 'id, &workspaceKey, updatedAt, createdAt',
+        workspaces_tmp: 'id',
+        appPreferences: 'id, &workspaceId, updatedAt',
+      })
+      .upgrade(async (tx) => {
+        const tmpTable = tx.table('workspaces_tmp');
+        const newTable = tx.table('workspaces');
+        const records = (await tmpTable.toArray()) as WorkspaceRecord[];
+        for (const record of records) {
+          await newTable.put(record);
+        }
+      });
+
+    // Clean up temporary migration table
+    this.version(DATABASE_VERSION).stores({
+      workspaces: 'id, &workspaceKey, updatedAt, createdAt',
+      workspaces_tmp: null,
+      appPreferences: 'id, &workspaceId, updatedAt',
     });
   }
 }

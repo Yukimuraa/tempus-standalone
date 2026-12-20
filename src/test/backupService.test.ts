@@ -1,0 +1,189 @@
+import Dexie from 'dexie';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { TempusDatabase } from '../db/database';
+import {
+  BACKUP_APP_ID,
+  BackupValidationError,
+  createBackupFilename,
+  CURRENT_BACKUP_FORMAT_VERSION,
+  ExistingWorkspaceConflictError,
+  exportWorkspaceBackup,
+  parseBackupJson,
+  restoreWorkspaceBackup,
+} from '../services/backupService';
+import {
+  createWorkspace,
+  getActiveWorkspace,
+  getAllWorkspaces,
+  getWorkspacePreferences,
+  initializeDatabase,
+} from '../services/workspaceService';
+import type { TempusBackupPayload } from '../types/workspace';
+
+let testDb: TempusDatabase;
+let dbName: string;
+
+beforeEach(async () => {
+  dbName = `TempusBackupTestDB_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+  testDb = new TempusDatabase(dbName);
+  await initializeDatabase(testDb);
+});
+
+afterEach(async () => {
+  if (testDb.isOpen()) {
+    testDb.close();
+  }
+  await Dexie.delete(dbName);
+});
+
+function buildValidPayload(overrides?: Partial<TempusBackupPayload>): TempusBackupPayload {
+  return {
+    app: BACKUP_APP_ID,
+    backupFormatVersion: CURRENT_BACKUP_FORMAT_VERSION,
+    exportedAt: '2026-12-20T08:00:00.000Z',
+    workspace: {
+      id: '11111111-2222-4333-8444-555555555555',
+      workspaceKey: 'TMP-AB23-CD45',
+      name: 'Backed Up Workspace',
+      createdAt: '2026-12-01T08:00:00.000Z',
+      updatedAt: '2026-12-19T08:00:00.000Z',
+      schemaVersion: 2,
+    },
+    preferences: {
+      themePreference: 'dark',
+      createdAt: '2026-12-01T08:00:00.000Z',
+      updatedAt: '2026-12-19T08:00:00.000Z',
+    },
+    extensions: {},
+    ...overrides,
+  };
+}
+
+describe('backupService', () => {
+  it('formats backup filenames as tempus-backup-YYYY-MM-DD.json', () => {
+    const filename = createBackupFilename(new Date(2026, 11, 5));
+    expect(filename).toBe('tempus-backup-2026-12-05.json');
+  });
+
+  it('exports a validated JSON backup with workspace and preferences', async () => {
+    const { workspace } = await createWorkspace(
+      { name: 'Export Me', themePreference: 'dark' },
+      testDb,
+    );
+
+    const exported = await exportWorkspaceBackup(workspace.id, testDb);
+    expect(exported.filename).toMatch(/^tempus-backup-\d{4}-\d{2}-\d{2}\.json$/);
+
+    const parsed = parseBackupJson(exported.json);
+    expect(parsed.app).toBe(BACKUP_APP_ID);
+    expect(parsed.backupFormatVersion).toBe(CURRENT_BACKUP_FORMAT_VERSION);
+    expect(parsed.workspace.id).toBe(workspace.id);
+    expect(parsed.workspace.workspaceKey).toBe(workspace.workspaceKey);
+    expect(parsed.workspace.name).toBe('Export Me');
+    expect(parsed.preferences.themePreference).toBe('dark');
+  });
+
+  it('rejects malformed or invalid backup files', () => {
+    expect(() => parseBackupJson('{not valid json')).toThrow(BackupValidationError);
+    expect(() => parseBackupJson(JSON.stringify({ app: 'other-app' }))).toThrow(
+      BackupValidationError,
+    );
+    expect(() =>
+      parseBackupJson(
+        JSON.stringify({
+          ...buildValidPayload(),
+          backupFormatVersion: 99,
+        }),
+      ),
+    ).toThrow(BackupValidationError);
+
+    expect(() =>
+      parseBackupJson(
+        JSON.stringify({
+          ...buildValidPayload(),
+          workspace: { ...buildValidPayload().workspace, workspaceKey: 'BAD-KEY' },
+        }),
+      ),
+    ).toThrow(BackupValidationError);
+
+    expect(() =>
+      parseBackupJson(
+        JSON.stringify({
+          ...buildValidPayload(),
+          preferences: { ...buildValidPayload().preferences, themePreference: 'neon' },
+        }),
+      ),
+    ).toThrow(BackupValidationError);
+  });
+
+  it('restores a valid backup cleanly on an empty database', async () => {
+    const payload = buildValidPayload();
+    const result = await restoreWorkspaceBackup(
+      payload,
+      { allowReplaceExisting: false },
+      testDb,
+    );
+
+    expect(result.replacedExisting).toBe(false);
+    expect(result.workspace.id).toBe(payload.workspace.id);
+    expect(result.workspace.name).toBe('Backed Up Workspace');
+    expect(result.workspace.isActive).toBe(true);
+    expect(result.preferences.themePreference).toBe('dark');
+
+    const active = await getActiveWorkspace(testDb);
+    expect(active?.id).toBe(payload.workspace.id);
+    const prefs = await getWorkspacePreferences(payload.workspace.id, testDb);
+    expect(prefs?.themePreference).toBe('dark');
+  });
+
+  it('protects an existing active workspace unless replacement is explicitly confirmed', async () => {
+    const { workspace: existing } = await createWorkspace({ name: 'Current Workspace' }, testDb);
+    const incoming = buildValidPayload();
+
+    await expect(
+      restoreWorkspaceBackup(incoming, { allowReplaceExisting: false }, testDb),
+    ).rejects.toThrow(ExistingWorkspaceConflictError);
+
+    // Existing workspace remains active and untouched
+    const stillActive = await getActiveWorkspace(testDb);
+    expect(stillActive?.id).toBe(existing.id);
+
+    // Confirm replacement: previous workspace is archived, restored becomes sole active
+    const restored = await restoreWorkspaceBackup(
+      incoming,
+      { allowReplaceExisting: true },
+      testDb,
+    );
+    expect(restored.replacedExisting).toBe(true);
+    expect(restored.workspace.id).toBe(incoming.workspace.id);
+
+    const all = await getAllWorkspaces(testDb);
+    expect(all).toHaveLength(2);
+    const activeOnes = all.filter((w) => w.isActive);
+    expect(activeOnes).toHaveLength(1);
+    expect(activeOnes[0].id).toBe(incoming.workspace.id);
+    const archivedOld = all.find((w) => w.id === existing.id);
+    expect(archivedOld?.isActive).toBe(false);
+  });
+
+  it('rolls back restore transaction cleanly if a write fails mid-restore', async () => {
+    const { workspace: existing } = await createWorkspace({ name: 'Safe Existing' }, testDb);
+    const incoming = buildValidPayload();
+
+    const putSpy = vi
+      .spyOn(testDb.appPreferences, 'put')
+      .mockRejectedValueOnce(new Error('Simulated restore write failure'));
+
+    await expect(
+      restoreWorkspaceBackup(incoming, { allowReplaceExisting: true }, testDb),
+    ).rejects.toThrow('Simulated restore write failure');
+
+    putSpy.mockRestore();
+
+    const active = await getActiveWorkspace(testDb);
+    expect(active?.id).toBe(existing.id);
+    expect(active?.isActive).toBe(true);
+    const all = await getAllWorkspaces(testDb);
+    expect(all).toHaveLength(1);
+  });
+});
