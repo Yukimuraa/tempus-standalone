@@ -9,29 +9,47 @@ import {
   TermsOfServicePage,
 } from '../pages/landing/InfoPages';
 import { LandingPage } from '../pages/landing/LandingPage';
+import { OnboardingPage } from '../pages/onboarding/OnboardingPage';
 import {
   CalendarPage,
   DashboardPage,
   JournalPage,
-  ProfilePage,
   ReportsPage,
   TimeLogsPage,
 } from '../pages/placeholders';
+import { ProfilePage } from '../pages/profile/ProfilePage';
 import { SettingsPage } from '../pages/settings/SettingsPage';
 import { WorkspaceSetupPage } from '../pages/workspace/WorkspaceSetupPage';
 
 function RootEntryRoute() {
-  const { workspace } = useWorkspace();
-  if (workspace) {
+  const { workspace, onboardingStatus } = useWorkspace();
+  if (!workspace) {
+    return <LandingPage />;
+  }
+  if (onboardingStatus !== 'completed') {
+    return <Navigate to="/onboarding" replace />;
+  }
+  return <Navigate to="/app/dashboard" replace />;
+}
+
+function OnboardingRoute() {
+  const { workspace, onboardingStatus } = useWorkspace();
+  if (!workspace) {
+    return <Navigate to="/setup" replace />;
+  }
+  if (onboardingStatus === 'completed') {
     return <Navigate to="/app/dashboard" replace />;
   }
-  return <LandingPage />;
+  return <OnboardingPage />;
 }
 
 function ProtectedAppShell() {
-  const { workspace } = useWorkspace();
+  const { workspace, onboardingStatus } = useWorkspace();
   if (!workspace) {
     return <Navigate to="/setup" replace />;
+  }
+  if (onboardingStatus !== 'completed') {
+    return <Navigate to="/onboarding" replace />;
   }
   return <AppShell workspace={workspace} />;
 }
@@ -57,6 +75,7 @@ export function AppRoutes() {
       <Route path="/" element={<RootEntryRoute />} />
       <Route path="/landing" element={<LandingPage />} />
       <Route path="/setup" element={<WorkspaceSetupPage />} />
+      <Route path="/onboarding" element={<OnboardingRoute />} />
       <Route path="/about" element={<AboutPage />} />
       <Route path="/privacy" element={<PrivacyPolicyPage />} />
       <Route path="/terms" element={<TermsOfServicePage />} />

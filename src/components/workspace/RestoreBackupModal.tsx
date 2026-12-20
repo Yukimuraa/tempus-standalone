@@ -21,7 +21,7 @@ import styles from './WorkspaceModals.module.css';
 interface RestoreBackupModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onRestored: (workspaceName: string) => void;
+  onRestored: (workspaceName: string, onboardingCompleted: boolean) => void;
 }
 
 function formatDateTime(iso: string): string {
@@ -136,8 +136,8 @@ export function RestoreBackupModal({
       const result = await restoreWorkspaceBackup(payload, {
         allowReplaceExisting: Boolean(existingWorkspace && confirmReplace),
       });
-      setActiveWorkspaceState(result.workspace, result.preferences);
-      onRestored(result.workspace.name);
+      setActiveWorkspaceState(result.workspace, result.preferences, result.onboarding);
+      onRestored(result.workspace.name, result.onboarding.state?.status === 'completed');
     } catch (err) {
       setError(
         err instanceof Error
@@ -254,6 +254,16 @@ export function RestoreBackupModal({
                   <span className={styles.summaryLabel}>Theme Preference</span>
                   <span className={styles.summaryValue} style={{ textTransform: 'capitalize' }}>
                     {payload.preferences.themePreference}
+                  </span>
+                </div>
+                <div className={styles.summaryRow}>
+                  <span className={styles.summaryLabel}>OJT Onboarding</span>
+                  <span className={styles.summaryValue}>
+                    {payload.extensions?.onboarding
+                      ? payload.extensions.onboarding.status === 'completed'
+                        ? 'Completed (included)'
+                        : 'In progress (included)'
+                      : 'Not included (Phase 2 backup)'}
                   </span>
                 </div>
               </div>

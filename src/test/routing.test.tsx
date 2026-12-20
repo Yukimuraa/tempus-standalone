@@ -14,9 +14,14 @@ function renderWithWorkspace(
     status: 'ready',
     workspace: null,
     preferences: null,
+    onboardingStatus: 'not_started',
+    onboardingState: null,
+    ojtProfile: null,
+    workingSchedule: null,
     error: null,
     refreshWorkspace: vi.fn().mockResolvedValue(undefined),
     setActiveWorkspaceState: vi.fn(),
+    setOnboardingBundleState: vi.fn(),
     ...contextOverrides,
   };
 
@@ -37,20 +42,51 @@ const sampleWorkspace: WorkspaceRecord = {
   name: 'Returning Student Workspace',
   createdAt: '2026-12-01T08:00:00.000Z',
   updatedAt: '2026-12-20T08:00:00.000Z',
-  schemaVersion: 2,
+  schemaVersion: 3,
   isActive: true,
 };
 
-describe('AppRoutes workspace detection & routing', () => {
+describe('AppRoutes workspace detection & onboarding routing', () => {
   it('shows the landing page for a first-time visitor with no workspace', () => {
     renderWithWorkspace(['/'], { workspace: null });
     expect(screen.getByRole('heading', { name: /Meet Tempus/i })).toBeInTheDocument();
   });
 
-  it('redirects a returning visitor with an active workspace directly to /app/dashboard', () => {
-    renderWithWorkspace(['/'], { workspace: sampleWorkspace });
+  it('directs a workspace with incomplete onboarding to /onboarding', () => {
+    renderWithWorkspace(['/'], {
+      workspace: sampleWorkspace,
+      onboardingStatus: 'in_progress',
+    });
+    expect(
+      screen.getByRole('heading', { name: /Configure Your OJT Workspace/i }),
+    ).toBeInTheDocument();
+  });
+
+  it('blocks /app/dashboard and directs incomplete onboarding to /onboarding', () => {
+    renderWithWorkspace(['/app/dashboard'], {
+      workspace: sampleWorkspace,
+      onboardingStatus: 'not_started',
+    });
+    expect(
+      screen.getByRole('heading', { name: /Configure Your OJT Workspace/i }),
+    ).toBeInTheDocument();
+  });
+
+  it('redirects a returning visitor with completed onboarding directly to /app/dashboard', () => {
+    renderWithWorkspace(['/'], {
+      workspace: sampleWorkspace,
+      onboardingStatus: 'completed',
+    });
     expect(screen.getByRole('heading', { name: 'Dashboard' })).toBeInTheDocument();
-    expect(screen.getByText(/Workspace: Returning Student Workspace/i)).toBeInTheDocument();
+    expect(screen.getByText(/Local workspace: Returning Student Workspace/i)).toBeInTheDocument();
+  });
+
+  it('redirects /onboarding to /app/dashboard when onboarding is already completed', () => {
+    renderWithWorkspace(['/onboarding'], {
+      workspace: sampleWorkspace,
+      onboardingStatus: 'completed',
+    });
+    expect(screen.getByRole('heading', { name: 'Dashboard' })).toBeInTheDocument();
   });
 
   it('redirects /app/dashboard to /setup when no active workspace exists', () => {

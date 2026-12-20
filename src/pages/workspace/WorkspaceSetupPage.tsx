@@ -17,10 +17,15 @@ import { useWorkspace } from '../../hooks/useWorkspace';
 import styles from './WorkspaceSetupPage.module.css';
 
 export function WorkspaceSetupPage() {
-  const { workspace } = useWorkspace();
+  const { workspace, onboardingStatus } = useWorkspace();
   const navigate = useNavigate();
   const [createOpen, setCreateOpen] = useState(false);
   const [restoreOpen, setRestoreOpen] = useState(false);
+
+  const activeDestination =
+    onboardingStatus === 'completed' ? '/app/dashboard' : '/onboarding';
+  const activeActionLabel =
+    onboardingStatus === 'completed' ? 'Return to Workspace' : 'Continue Onboarding';
 
   return (
     <div className={styles.page}>
@@ -66,8 +71,8 @@ export function WorkspaceSetupPage() {
                   </p>
                 </div>
               </div>
-              <Button to="/app/dashboard" variant="accent" size="sm">
-                <span>Return to Workspace</span>
+              <Button to={activeDestination} variant="accent" size="sm">
+                <span>{activeActionLabel}</span>
                 <ArrowRight size={15} aria-hidden="true" />
               </Button>
             </div>
@@ -133,16 +138,18 @@ export function WorkspaceSetupPage() {
         onClose={() => setCreateOpen(false)}
         onCreated={() => {
           setCreateOpen(false);
-          navigate('/app/dashboard', { replace: true });
+          navigate('/onboarding', { replace: true });
         }}
       />
 
       <RestoreBackupModal
         isOpen={restoreOpen}
         onClose={() => setRestoreOpen(false)}
-        onRestored={() => {
+        onRestored={(_name, onboardingCompleted) => {
           setRestoreOpen(false);
-          navigate('/app/dashboard', { replace: true });
+          navigate(onboardingCompleted ? '/app/dashboard' : '/onboarding', {
+            replace: true,
+          });
         }}
       />
     </div>

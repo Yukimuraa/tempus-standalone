@@ -68,7 +68,7 @@ describe('workspaceService & Dexie database', () => {
     expect(active?.id).toBe('legacy-uuid-1234');
     expect(active?.name).toBe('Legacy OJT Workspace');
     expect(active?.isActive).toBe(true);
-    expect(active?.schemaVersion).toBe(CURRENT_WORKSPACE_SCHEMA_VERSION);
+    expect(active?.schemaVersion).toBe(2);
     expect(isValidWorkspaceKey(active?.workspaceKey)).toBe(true);
 
     const prefs = await getWorkspacePreferences('legacy-uuid-1234', upgradedDb);

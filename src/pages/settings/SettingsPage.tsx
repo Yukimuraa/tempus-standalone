@@ -36,7 +36,8 @@ function formatCreatedDate(iso: string): string {
 }
 
 export function SettingsPage() {
-  const { workspace, preferences, setActiveWorkspaceState } = useWorkspace();
+  const { workspace, preferences, ojtProfile, onboardingStatus, setActiveWorkspaceState } =
+    useWorkspace();
 
   const [isRenaming, setIsRenaming] = useState(false);
   const [draftName, setDraftName] = useState('');
@@ -246,6 +247,28 @@ export function SettingsPage() {
             Data is stored strictly inside this browser and is not synchronized or shared between
             devices.
           </p>
+        </section>
+
+        {/* OJT Onboarding & Profile Link */}
+        <section className={styles.card} aria-labelledby="ojt-profile-settings-heading">
+          <div className={styles.inlineRow}>
+            <div className={styles.cardTitleGroup}>
+              <h2 id="ojt-profile-settings-heading" className={styles.cardTitle}>
+                OJT Requirements &amp; Profile
+              </h2>
+              <p className={styles.cardDesc}>
+                {ojtProfile
+                  ? `Target: ${ojtProfile.requirements.requiredHours} hrs · ${ojtProfile.company.companyName} (${ojtProfile.academic.schoolName})`
+                  : onboardingStatus === 'completed'
+                    ? 'OJT onboarding completed.'
+                    : 'Complete onboarding to configure target hours, schedule, and placement details.'}
+              </p>
+            </div>
+            <Button to="/app/profile" variant="secondary" size="sm">
+              <Pencil size={14} aria-hidden="true" />
+              <span>Edit OJT Details</span>
+            </Button>
+          </div>
         </section>
 
         {/* Appearance & Theme Section */}

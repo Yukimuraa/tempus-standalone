@@ -1,3 +1,4 @@
+import type { TempusBackupOnboarding } from './onboarding';
 import type { ThemePreference } from './theme';
 
 export interface WorkspaceRecord {
@@ -33,11 +34,16 @@ export interface TempusBackupPreferences {
   updatedAt: string;
 }
 
+export interface TempusBackupExtensions {
+  onboarding?: TempusBackupOnboarding;
+  [key: string]: unknown;
+}
+
 export interface TempusBackupPayload {
   app: 'tempus-standalone';
   backupFormatVersion: 1;
   exportedAt: string;
   workspace: TempusBackupWorkspace;
   preferences: TempusBackupPreferences;
-  extensions?: Record<string, unknown>;
+  extensions?: TempusBackupExtensions;
 }

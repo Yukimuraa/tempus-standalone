@@ -1,10 +1,32 @@
 import { CURRENT_WORKSPACE_SCHEMA_VERSION, db, type TempusDatabase } from '../db/database';
+import {
+  DAYS_OF_WEEK,
+  type AcademicInfoData,
+  type CompanyPlacementData,
+  type DayOfWeek,
+  type DayScheduleConfig,
+  type OjtProfileRecord,
+  type OjtRequirementsData,
+  type OnboardingCompletionStatus,
+  type OnboardingFormData,
+  type OnboardingStateRecord,
+  type TempusBackupOnboarding,
+  type WorkingScheduleData,
+  type WorkingScheduleRecord,
+  type WorkspaceOnboardingBundle,
+} from '../types/onboarding';
 import type { ThemePreference } from '../types/theme';
 import type {
   AppPreferencesRecord,
+  TempusBackupExtensions,
   TempusBackupPayload,
   WorkspaceRecord,
 } from '../types/workspace';
+import {
+  createDefaultOnboardingFormData,
+  normalizeOnboardingFormData,
+  TOTAL_ONBOARDING_STEPS,
+} from './onboardingService';
 import { generateWorkspaceId, isValidWorkspaceKey, normalizeWorkspaceKey } from './workspaceKey';
 import {
   isValidPreferences,
@@ -45,6 +67,229 @@ function isIsoDateString(value: unknown): value is string {
 
 function isThemePreference(value: unknown): value is ThemePreference {
   return value === 'light' || value === 'dark' || value === 'system';
+}
+
+function isOnboardingStatus(value: unknown): value is OnboardingCompletionStatus {
+  return value === 'not_started' || value === 'in_progress' || value === 'completed';
+}
+
+function validateRequirementsObject(raw: unknown): OjtRequirementsData {
+  if (!isPlainObject(raw)) {
+    throw new BackupValidationError('Backup onboarding requirements section is invalid.');
+  }
+  if (typeof raw.requiredHours !== 'number' || !Number.isFinite(raw.requiredHours)) {
+    throw new BackupValidationError('Backup onboarding requiredHours must be a valid number.');
+  }
+  if (
+    typeof raw.startDate !== 'string' ||
+    typeof raw.expectedCompletionDate !== 'string' ||
+    typeof raw.additionalRequirements !== 'string'
+  ) {
+    throw new BackupValidationError('Backup onboarding requirements fields are invalid.');
+  }
+
+  return {
+    requiredHours: raw.requiredHours,
+    startDate: raw.startDate,
+    expectedCompletionDate: raw.expectedCompletionDate,
+    additionalRequirements: raw.additionalRequirements,
+  };
+}
+
+function validateAcademicObject(raw: unknown): AcademicInfoData {
+  if (!isPlainObject(raw)) {
+    throw new BackupValidationError('Backup onboarding academic section is invalid.');
+  }
+  const stringKeys: Array<keyof AcademicInfoData> = [
+    'schoolName',
+    'collegeOrDepartment',
+    'courseProgram',
+    'yearLevel',
+    'academicYear',
+    'semester',
+    'studentId',
+    'coordinatorName',
+  ];
+  for (const key of stringKeys) {
+    if (typeof raw[key] !== 'string') {
+      throw new BackupValidationError(`Backup academic field "${key}" must be a string.`);
+    }
+  }
+  return {
+    schoolName: raw.schoolName as string,
+    collegeOrDepartment: raw.collegeOrDepartment as string,
+    courseProgram: raw.courseProgram as string,
+    yearLevel: raw.yearLevel as string,
+    academicYear: raw.academicYear as string,
+    semester: raw.semester as string,
+    studentId: raw.studentId as string,
+    coordinatorName: raw.coordinatorName as string,
+  };
+}
+
+function validateCompanyObject(raw: unknown): CompanyPlacementData {
+  if (!isPlainObject(raw)) {
+    throw new BackupValidationError('Backup onboarding company section is invalid.');
+  }
+  const stringKeys: Array<keyof CompanyPlacementData> = [
+    'companyName',
+    'department',
+    'companyAddress',
+    'internshipRole',
+    'supervisorName',
+    'supervisorPosition',
+    'supervisorContact',
+    'placementStartDate',
+    'placementEndDate',
+  ];
+  for (const key of stringKeys) {
+    if (typeof raw[key] !== 'string') {
+      throw new BackupValidationError(`Backup company field "${key}" must be a string.`);
+    }
+  }
+  return {
+    companyName: raw.companyName as string,
+    department: raw.department as string,
+    companyAddress: raw.companyAddress as string,
+    internshipRole: raw.internshipRole as string,
+    supervisorName: raw.supervisorName as string,
+    supervisorPosition: raw.supervisorPosition as string,
+    supervisorContact: raw.supervisorContact as string,
+    placementStartDate: raw.placementStartDate as string,
+    placementEndDate: raw.placementEndDate as string,
+  };
+}
+
+function validateScheduleObject(raw: unknown): WorkingScheduleData {
+  if (!isPlainObject(raw)) {
+    throw new BackupValidationError('Backup onboarding working schedule section is invalid.');
+  }
+  if (raw.scheduleType !== 'fixed' && raw.scheduleType !== 'flexible') {
+    throw new BackupValidationError('Backup scheduleType must be "fixed" or "flexible".');
+  }
+  if (
+    typeof raw.defaultTimeIn !== 'string' ||
+    typeof raw.defaultTimeOut !== 'string' ||
+    typeof raw.defaultBreakMinutes !== 'number' ||
+    !Number.isFinite(raw.defaultBreakMinutes) ||
+    typeof raw.deductBreak !== 'boolean' ||
+    typeof raw.useCustomDailySchedules !== 'boolean' ||
+    !isPlainObject(raw.days)
+  ) {
+    throw new BackupValidationError('Backup working schedule contains invalid fields.');
+  }
+
+  const days = {} as Record<DayOfWeek, DayScheduleConfig>;
+  for (const { key } of DAYS_OF_WEEK) {
+    const entry = raw.days[key];
+    if (
+      !isPlainObject(entry) ||
+      typeof entry.enabled !== 'boolean' ||
+      typeof entry.timeIn !== 'string' ||
+      typeof entry.timeOut !== 'string' ||
+      typeof entry.breakDurationMinutes !== 'number' ||
+      !Number.isFinite(entry.breakDurationMinutes) ||
+      typeof entry.deductBreak !== 'boolean'
+    ) {
+      throw new BackupValidationError(`Backup schedule configuration for "${key}" is invalid.`);
+    }
+    days[key] = {
+      day: key,
+      enabled: entry.enabled,
+      timeIn: entry.timeIn,
+      timeOut: entry.timeOut,
+      breakDurationMinutes: entry.breakDurationMinutes,
+      deductBreak: entry.deductBreak,
+    };
+  }
+
+  return {
+    scheduleType: raw.scheduleType,
+    defaultTimeIn: raw.defaultTimeIn,
+    defaultTimeOut: raw.defaultTimeOut,
+    defaultBreakMinutes: raw.defaultBreakMinutes,
+    deductBreak: raw.deductBreak,
+    useCustomDailySchedules: raw.useCustomDailySchedules,
+    days,
+  };
+}
+
+function validateOnboardingFormObject(raw: unknown): OnboardingFormData {
+  if (!isPlainObject(raw)) {
+    throw new BackupValidationError('Backup onboarding draft data must be a JSON object.');
+  }
+  return normalizeOnboardingFormData({
+    requirements: validateRequirementsObject(raw.requirements),
+    schedule: validateScheduleObject(raw.schedule),
+    academic: validateAcademicObject(raw.academic),
+    company: validateCompanyObject(raw.company),
+  });
+}
+
+function validateBackupOnboarding(raw: unknown): TempusBackupOnboarding {
+  if (!isPlainObject(raw)) {
+    throw new BackupValidationError('Backup onboarding section must be a JSON object.');
+  }
+  if (!isOnboardingStatus(raw.status)) {
+    throw new BackupValidationError('Backup onboarding status is invalid.');
+  }
+  if (
+    typeof raw.currentStep !== 'number' ||
+    !Number.isInteger(raw.currentStep) ||
+    raw.currentStep < 0 ||
+    raw.currentStep >= TOTAL_ONBOARDING_STEPS
+  ) {
+    throw new BackupValidationError('Backup onboarding currentStep is invalid.');
+  }
+  if (raw.completedAt !== null && !isIsoDateString(raw.completedAt)) {
+    throw new BackupValidationError('Backup onboarding completedAt timestamp is invalid.');
+  }
+
+  let profile: TempusBackupOnboarding['profile'] = null;
+  if (raw.profile !== null && raw.profile !== undefined) {
+    if (!isPlainObject(raw.profile)) {
+      throw new BackupValidationError('Backup onboarding profile must be an object or null.');
+    }
+    if (!isIsoDateString(raw.profile.createdAt) || !isIsoDateString(raw.profile.updatedAt)) {
+      throw new BackupValidationError('Backup onboarding profile timestamps are invalid.');
+    }
+    profile = {
+      requirements: validateRequirementsObject(raw.profile.requirements),
+      academic: validateAcademicObject(raw.profile.academic),
+      company: validateCompanyObject(raw.profile.company),
+      createdAt: raw.profile.createdAt,
+      updatedAt: raw.profile.updatedAt,
+    };
+  }
+
+  let schedule: TempusBackupOnboarding['schedule'] = null;
+  if (raw.schedule !== null && raw.schedule !== undefined) {
+    if (!isPlainObject(raw.schedule)) {
+      throw new BackupValidationError('Backup onboarding schedule must be an object or null.');
+    }
+    if (!isIsoDateString(raw.schedule.createdAt) || !isIsoDateString(raw.schedule.updatedAt)) {
+      throw new BackupValidationError('Backup onboarding schedule timestamps are invalid.');
+    }
+    schedule = {
+      schedule: validateScheduleObject(raw.schedule.schedule),
+      createdAt: raw.schedule.createdAt,
+      updatedAt: raw.schedule.updatedAt,
+    };
+  }
+
+  let draft: OnboardingFormData | undefined;
+  if (raw.draft !== undefined) {
+    draft = validateOnboardingFormObject(raw.draft);
+  }
+
+  return {
+    status: raw.status,
+    currentStep: raw.currentStep,
+    completedAt: raw.completedAt,
+    profile,
+    schedule,
+    ...(draft ? { draft } : {}),
+  };
 }
 
 export function validateBackupPayload(raw: unknown): TempusBackupPayload {
@@ -118,12 +363,15 @@ export function validateBackupPayload(raw: unknown): TempusBackupPayload {
     throw new BackupValidationError('Backup preferences contain invalid timestamps.');
   }
 
-  let extensions: Record<string, unknown> | undefined;
+  let extensions: TempusBackupExtensions | undefined;
   if (raw.extensions !== undefined) {
     if (!isPlainObject(raw.extensions)) {
       throw new BackupValidationError('Backup extensions section must be a JSON object.');
     }
-    extensions = raw.extensions;
+    extensions = { ...raw.extensions };
+    if (raw.extensions.onboarding !== undefined) {
+      extensions.onboarding = validateBackupOnboarding(raw.extensions.onboarding);
+    }
   }
 
   return {
@@ -176,44 +424,85 @@ export async function exportWorkspaceBackup(
   workspaceId: string,
   database: TempusDatabase = db,
 ): Promise<ExportBackupResult> {
-  const result = await database.transaction('r', database.workspaces, database.appPreferences, async () => {
-    const workspace = await database.workspaces.get(workspaceId);
-    if (!workspace || !isValidWorkspace(workspace)) {
-      throw new WorkspaceNotFoundError('Active workspace could not be found to export.');
-    }
+  const result = await database.transaction(
+    'r',
+    database.workspaces,
+    database.appPreferences,
+    database.ojtProfiles,
+    database.workingSchedules,
+    database.onboardingStates,
+    async () => {
+      const workspace = await database.workspaces.get(workspaceId);
+      if (!workspace || !isValidWorkspace(workspace)) {
+        throw new WorkspaceNotFoundError('Active workspace could not be found to export.');
+      }
 
-    const prefs = await database.appPreferences.where('workspaceId').equals(workspaceId).first();
-    const validPrefs = isValidPreferences(prefs) ? prefs : null;
-    const now = new Date().toISOString();
+      const [prefs, ojtProfile, workingSchedule, onboardingState] = await Promise.all([
+        database.appPreferences.where('workspaceId').equals(workspaceId).first(),
+        database.ojtProfiles.where('workspaceId').equals(workspaceId).first(),
+        database.workingSchedules.where('workspaceId').equals(workspaceId).first(),
+        database.onboardingStates.where('workspaceId').equals(workspaceId).first(),
+      ]);
 
-    const payload: TempusBackupPayload = {
-      app: BACKUP_APP_ID,
-      backupFormatVersion: CURRENT_BACKUP_FORMAT_VERSION,
-      exportedAt: now,
-      workspace: {
-        id: workspace.id,
-        workspaceKey: workspace.workspaceKey,
-        name: workspace.name,
-        createdAt: workspace.createdAt,
-        updatedAt: workspace.updatedAt,
-        schemaVersion: workspace.schemaVersion,
-      },
-      preferences: validPrefs
-        ? {
-            themePreference: validPrefs.themePreference,
-            createdAt: validPrefs.createdAt,
-            updatedAt: validPrefs.updatedAt,
-          }
-        : {
-            themePreference: 'system',
-            createdAt: workspace.createdAt,
-            updatedAt: now,
-          },
-      extensions: {},
-    };
+      const validPrefs = isValidPreferences(prefs) ? prefs : null;
+      const now = new Date().toISOString();
+      const extensions: TempusBackupExtensions = {};
 
-    return validateBackupPayload(payload);
-  });
+      if (onboardingState || ojtProfile || workingSchedule) {
+        const onboardingExport: TempusBackupOnboarding = {
+          status: onboardingState?.status ?? (ojtProfile && workingSchedule ? 'completed' : 'in_progress'),
+          currentStep: onboardingState?.currentStep ?? (ojtProfile && workingSchedule ? TOTAL_ONBOARDING_STEPS - 1 : 0),
+          completedAt: onboardingState?.completedAt ?? null,
+          profile: ojtProfile
+            ? {
+                requirements: ojtProfile.requirements,
+                academic: ojtProfile.academic,
+                company: ojtProfile.company,
+                createdAt: ojtProfile.createdAt,
+                updatedAt: ojtProfile.updatedAt,
+              }
+            : null,
+          schedule: workingSchedule
+            ? {
+                schedule: workingSchedule.schedule,
+                createdAt: workingSchedule.createdAt,
+                updatedAt: workingSchedule.updatedAt,
+              }
+            : null,
+          ...(onboardingState?.draft ? { draft: onboardingState.draft } : {}),
+        };
+        extensions.onboarding = onboardingExport;
+      }
+
+      const payload: TempusBackupPayload = {
+        app: BACKUP_APP_ID,
+        backupFormatVersion: CURRENT_BACKUP_FORMAT_VERSION,
+        exportedAt: now,
+        workspace: {
+          id: workspace.id,
+          workspaceKey: workspace.workspaceKey,
+          name: workspace.name,
+          createdAt: workspace.createdAt,
+          updatedAt: workspace.updatedAt,
+          schemaVersion: workspace.schemaVersion,
+        },
+        preferences: validPrefs
+          ? {
+              themePreference: validPrefs.themePreference,
+              createdAt: validPrefs.createdAt,
+              updatedAt: validPrefs.updatedAt,
+            }
+          : {
+              themePreference: 'system',
+              createdAt: workspace.createdAt,
+              updatedAt: now,
+            },
+        extensions,
+      };
+
+      return validateBackupPayload(payload);
+    },
+  );
 
   return {
     payload: result,
@@ -241,6 +530,7 @@ export interface RestoreBackupOptions {
 export interface RestoreBackupResult {
   workspace: WorkspaceRecord;
   preferences: AppPreferencesRecord;
+  onboarding: WorkspaceOnboardingBundle;
   replacedExisting: boolean;
 }
 
@@ -248,6 +538,7 @@ export interface RestoreBackupResult {
  * Restores a validated backup payload atomically inside an IndexedDB transaction.
  * Refuses to overwrite an existing active workspace unless explicitly confirmed.
  * Previous active workspaces are archived (isActive = false) rather than silently deleted.
+ * Fully compatible with older Phase 2 backups lacking extensions.onboarding.
  */
 export async function restoreWorkspaceBackup(
   payload: TempusBackupPayload,
@@ -256,84 +547,164 @@ export async function restoreWorkspaceBackup(
 ): Promise<RestoreBackupResult> {
   const validated = validateBackupPayload(payload);
 
-  return database.transaction('rw', database.workspaces, database.appPreferences, async () => {
-    const allWorkspaces = await database.workspaces.toArray();
-    const activeWorkspaces = allWorkspaces.filter(
-      (record) => isValidWorkspace(record) && record.isActive,
-    );
+  return database.transaction(
+    'rw',
+    database.workspaces,
+    database.appPreferences,
+    database.ojtProfiles,
+    database.workingSchedules,
+    database.onboardingStates,
+    async () => {
+      const allWorkspaces = await database.workspaces.toArray();
+      const activeWorkspaces = allWorkspaces.filter(
+        (record) => isValidWorkspace(record) && record.isActive,
+      );
 
-    if (activeWorkspaces.length > 0 && !options.allowReplaceExisting) {
-      throw new ExistingWorkspaceConflictError(activeWorkspaces[0]);
-    }
-
-    const now = new Date().toISOString();
-    let replacedExisting = false;
-
-    // Deactivate existing active workspaces (preserve them as archived unless replaced by same ID/key)
-    for (const existing of activeWorkspaces) {
-      replacedExisting = true;
-      await database.workspaces.put({
-        ...existing,
-        isActive: false,
-        updatedAt: now,
-      });
-    }
-
-    // Handle unique workspaceKey conflict cleanly if an older archived workspace holds the same key
-    const sameKeyRecord = await database.workspaces
-      .where('workspaceKey')
-      .equals(validated.workspace.workspaceKey)
-      .first();
-
-    let targetWorkspaceId = validated.workspace.id;
-    if (sameKeyRecord && sameKeyRecord.id !== targetWorkspaceId) {
-      if (!options.allowReplaceExisting) {
-        throw new ExistingWorkspaceConflictError(sameKeyRecord);
+      if (activeWorkspaces.length > 0 && !options.allowReplaceExisting) {
+        throw new ExistingWorkspaceConflictError(activeWorkspaces[0]);
       }
-      await database.workspaces.delete(sameKeyRecord.id);
-      const oldPrefs = await database.appPreferences
-        .where('workspaceId')
-        .equals(sameKeyRecord.id)
+
+      const now = new Date().toISOString();
+      let replacedExisting = false;
+
+      // Deactivate existing active workspaces (preserve them as archived unless replaced by same ID/key)
+      for (const existing of activeWorkspaces) {
+        replacedExisting = true;
+        await database.workspaces.put({
+          ...existing,
+          isActive: false,
+          updatedAt: now,
+        });
+      }
+
+      // Handle unique workspaceKey conflict cleanly if an older archived workspace holds the same key
+      const sameKeyRecord = await database.workspaces
+        .where('workspaceKey')
+        .equals(validated.workspace.workspaceKey)
         .first();
-      if (oldPrefs) {
-        await database.appPreferences.delete(oldPrefs.id);
+
+      const targetWorkspaceId = validated.workspace.id;
+      if (sameKeyRecord && sameKeyRecord.id !== targetWorkspaceId) {
+        if (!options.allowReplaceExisting) {
+          throw new ExistingWorkspaceConflictError(sameKeyRecord);
+        }
+        await database.workspaces.delete(sameKeyRecord.id);
+        await database.appPreferences.where('workspaceId').equals(sameKeyRecord.id).delete();
+        await database.ojtProfiles.where('workspaceId').equals(sameKeyRecord.id).delete();
+        await database.workingSchedules.where('workspaceId').equals(sameKeyRecord.id).delete();
+        await database.onboardingStates.where('workspaceId').equals(sameKeyRecord.id).delete();
       }
-    }
 
-    const restoredWorkspace: WorkspaceRecord = {
-      id: targetWorkspaceId,
-      workspaceKey: validated.workspace.workspaceKey,
-      name: validated.workspace.name,
-      createdAt: validated.workspace.createdAt,
-      updatedAt: now,
-      schemaVersion: Math.max(
-        validated.workspace.schemaVersion,
-        CURRENT_WORKSPACE_SCHEMA_VERSION,
-      ),
-      isActive: true,
-    };
+      const restoredWorkspace: WorkspaceRecord = {
+        id: targetWorkspaceId,
+        workspaceKey: validated.workspace.workspaceKey,
+        name: validated.workspace.name,
+        createdAt: validated.workspace.createdAt,
+        updatedAt: now,
+        schemaVersion: Math.max(
+          validated.workspace.schemaVersion,
+          CURRENT_WORKSPACE_SCHEMA_VERSION,
+        ),
+        isActive: true,
+      };
 
-    await database.workspaces.put(restoredWorkspace);
+      await database.workspaces.put(restoredWorkspace);
 
-    const existingPref = await database.appPreferences
-      .where('workspaceId')
-      .equals(targetWorkspaceId)
-      .first();
+      const existingPref = await database.appPreferences
+        .where('workspaceId')
+        .equals(targetWorkspaceId)
+        .first();
 
-    const restoredPreferences: AppPreferencesRecord = {
-      id: existingPref ? existingPref.id : generateWorkspaceId(),
-      workspaceId: targetWorkspaceId,
-      themePreference: validated.preferences.themePreference,
-      createdAt: validated.preferences.createdAt,
-      updatedAt: now,
-    };
+      const restoredPreferences: AppPreferencesRecord = {
+        id: existingPref ? existingPref.id : generateWorkspaceId(),
+        workspaceId: targetWorkspaceId,
+        themePreference: validated.preferences.themePreference,
+        createdAt: validated.preferences.createdAt,
+        updatedAt: now,
+      };
 
-    await database.appPreferences.put(restoredPreferences);
+      await database.appPreferences.put(restoredPreferences);
 
-    return {
-      workspace: restoredWorkspace,
-      preferences: restoredPreferences,
-      replacedExisting,
-    };
-  });
+      const onboardingBackup = validated.extensions?.onboarding;
+      const onboarding: WorkspaceOnboardingBundle = {
+        state: null,
+        profile: null,
+        schedule: null,
+      };
+
+      if (onboardingBackup) {
+        const [existingProfile, existingSchedule, existingState] = await Promise.all([
+          database.ojtProfiles.where('workspaceId').equals(targetWorkspaceId).first(),
+          database.workingSchedules.where('workspaceId').equals(targetWorkspaceId).first(),
+          database.onboardingStates.where('workspaceId').equals(targetWorkspaceId).first(),
+        ]);
+
+        if (onboardingBackup.profile) {
+          const restoredProfile: OjtProfileRecord = {
+            id: existingProfile ? existingProfile.id : generateWorkspaceId(),
+            workspaceId: targetWorkspaceId,
+            requirements: onboardingBackup.profile.requirements,
+            academic: onboardingBackup.profile.academic,
+            company: onboardingBackup.profile.company,
+            createdAt: onboardingBackup.profile.createdAt,
+            updatedAt: now,
+          };
+          await database.ojtProfiles.put(restoredProfile);
+          onboarding.profile = restoredProfile;
+        } else if (existingProfile) {
+          await database.ojtProfiles.delete(existingProfile.id);
+        }
+
+        if (onboardingBackup.schedule) {
+          const restoredSchedule: WorkingScheduleRecord = {
+            id: existingSchedule ? existingSchedule.id : generateWorkspaceId(),
+            workspaceId: targetWorkspaceId,
+            schedule: onboardingBackup.schedule.schedule,
+            createdAt: onboardingBackup.schedule.createdAt,
+            updatedAt: now,
+          };
+          await database.workingSchedules.put(restoredSchedule);
+          onboarding.schedule = restoredSchedule;
+        } else if (existingSchedule) {
+          await database.workingSchedules.delete(existingSchedule.id);
+        }
+
+        const resolvedDraft: OnboardingFormData =
+          onboardingBackup.draft ??
+          (onboardingBackup.profile && onboardingBackup.schedule
+            ? {
+                requirements: onboardingBackup.profile.requirements,
+                schedule: onboardingBackup.schedule.schedule,
+                academic: onboardingBackup.profile.academic,
+                company: onboardingBackup.profile.company,
+              }
+            : createDefaultOnboardingFormData());
+
+        const restoredState: OnboardingStateRecord = {
+          id: existingState ? existingState.id : generateWorkspaceId(),
+          workspaceId: targetWorkspaceId,
+          status: onboardingBackup.status,
+          currentStep: onboardingBackup.currentStep,
+          draft: resolvedDraft,
+          completedAt: onboardingBackup.completedAt,
+          createdAt: existingState ? existingState.createdAt : validated.workspace.createdAt,
+          updatedAt: now,
+        };
+        await database.onboardingStates.put(restoredState);
+        onboarding.state = restoredState;
+      } else {
+        // Phase 2 backup without onboarding data: clear onboarding only for the exact restored workspace ID
+        await database.ojtProfiles.where('workspaceId').equals(targetWorkspaceId).delete();
+        await database.workingSchedules.where('workspaceId').equals(targetWorkspaceId).delete();
+        await database.onboardingStates.where('workspaceId').equals(targetWorkspaceId).delete();
+      }
+
+      return {
+        workspace: restoredWorkspace,
+        preferences: restoredPreferences,
+        onboarding,
+        replacedExisting,
+      };
+    },
+  );
 }

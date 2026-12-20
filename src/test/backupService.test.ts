@@ -12,6 +12,11 @@ import {
   restoreWorkspaceBackup,
 } from '../services/backupService';
 import {
+  completeOnboarding,
+  createDefaultOnboardingFormData,
+  getWorkspaceOnboardingBundle,
+} from '../services/onboardingService';
+import {
   createWorkspace,
   getActiveWorkspace,
   getAllWorkspaces,
@@ -185,5 +190,78 @@ describe('backupService', () => {
     expect(active?.isActive).toBe(true);
     const all = await getAllWorkspaces(testDb);
     expect(all).toHaveLength(1);
+  });
+
+  it('restores an older Phase 2 backup without onboarding data cleanly', async () => {
+    const phase2Payload = buildValidPayload({ extensions: {} });
+    const restored = await restoreWorkspaceBackup(
+      phase2Payload,
+      { allowReplaceExisting: false },
+      testDb,
+    );
+
+    expect(restored.workspace.id).toBe(phase2Payload.workspace.id);
+    expect(restored.onboarding.state).toBeNull();
+    expect(restored.onboarding.profile).toBeNull();
+    expect(restored.onboarding.schedule).toBeNull();
+  });
+
+  it('exports and restores a workspace containing completed onboarding data', async () => {
+    const { workspace } = await createWorkspace(
+      { name: 'Onboarded Workspace', themePreference: 'dark' },
+      testDb,
+    );
+    const onboarding = createDefaultOnboardingFormData('2026-12-20');
+    onboarding.requirements.requiredHours = 480;
+    onboarding.requirements.expectedCompletionDate = '2027-04-01';
+    onboarding.academic.schoolName = 'Tech University';
+    onboarding.academic.collegeOrDepartment = 'CCS';
+    onboarding.academic.courseProgram = 'BSIT';
+    onboarding.company.companyName = 'Orbital Labs';
+    onboarding.company.department = 'R&D';
+    onboarding.company.companyAddress = '42 Orbit Rd';
+    onboarding.company.internshipRole = 'QA Intern';
+    onboarding.company.supervisorName = 'Alex Santos';
+    onboarding.company.supervisorPosition = 'QA Manager';
+
+    await completeOnboarding(workspace.id, onboarding, testDb);
+
+    const exported = await exportWorkspaceBackup(workspace.id, testDb);
+    expect(exported.payload.extensions?.onboarding?.status).toBe('completed');
+
+    // Restore into a fresh database
+    const freshName = `TempusRestoreFresh_${Date.now()}`;
+    const freshDb = new TempusDatabase(freshName);
+    await initializeDatabase(freshDb);
+
+    const parsed = parseBackupJson(exported.json);
+    const restored = await restoreWorkspaceBackup(parsed, { allowReplaceExisting: false }, freshDb);
+    expect(restored.onboarding.state?.status).toBe('completed');
+
+    const bundle = await getWorkspaceOnboardingBundle(workspace.id, freshDb);
+    expect(bundle.state?.status).toBe('completed');
+    expect(bundle.profile?.requirements.requiredHours).toBe(480);
+    expect(bundle.profile?.company.companyName).toBe('Orbital Labs');
+    expect(bundle.schedule?.schedule.scheduleType).toBe('fixed');
+
+    freshDb.close();
+    await Dexie.delete(freshName);
+  });
+
+  it('rejects corrupted extensions.onboarding payloads', () => {
+    const invalid = {
+      ...buildValidPayload(),
+      extensions: {
+        onboarding: {
+          status: 'unknown-status',
+          currentStep: 99,
+          completedAt: null,
+          profile: null,
+          schedule: null,
+        },
+      },
+    };
+
+    expect(() => parseBackupJson(JSON.stringify(invalid))).toThrow(BackupValidationError);
   });
 });

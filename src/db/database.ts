@@ -1,11 +1,16 @@
 import Dexie, { type EntityTable } from 'dexie';
 import { generateWorkspaceId, generateWorkspaceKey } from '../services/workspaceKey';
+import type {
+  OjtProfileRecord,
+  OnboardingStateRecord,
+  WorkingScheduleRecord,
+} from '../types/onboarding';
 import type { ThemePreference } from '../types/theme';
 import type { AppPreferencesRecord, WorkspaceRecord } from '../types/workspace';
 
 export const DATABASE_NAME = 'TempusStandaloneDB';
-export const DATABASE_VERSION = 5;
-export const CURRENT_WORKSPACE_SCHEMA_VERSION = 2;
+export const DATABASE_VERSION = 6;
+export const CURRENT_WORKSPACE_SCHEMA_VERSION = 3;
 
 interface LegacyV1WorkspaceRecord {
   id?: number;
@@ -34,6 +39,9 @@ function getDefaultThemePreference(): ThemePreference {
 export class TempusDatabase extends Dexie {
   workspaces!: EntityTable<WorkspaceRecord, 'id'>;
   appPreferences!: EntityTable<AppPreferencesRecord, 'id'>;
+  ojtProfiles!: EntityTable<OjtProfileRecord, 'id'>;
+  workingSchedules!: EntityTable<WorkingScheduleRecord, 'id'>;
+  onboardingStates!: EntityTable<OnboardingStateRecord, 'id'>;
 
   constructor(databaseName: string = DATABASE_NAME) {
     super(databaseName);
@@ -105,7 +113,7 @@ export class TempusDatabase extends Dexie {
             name,
             createdAt,
             updatedAt,
-            schemaVersion: CURRENT_WORKSPACE_SCHEMA_VERSION,
+            schemaVersion: 2,
             isActive: wantsActive,
           };
 
@@ -149,11 +157,20 @@ export class TempusDatabase extends Dexie {
         }
       });
 
-    // Clean up temporary migration table
-    this.version(DATABASE_VERSION).stores({
+    // Clean up temporary migration table (Phase 2 baseline)
+    this.version(5).stores({
       workspaces: 'id, &workspaceKey, updatedAt, createdAt',
       workspaces_tmp: null,
       appPreferences: 'id, &workspaceId, updatedAt',
+    });
+
+    // Phase 3: Add OJT onboarding stores while preserving all Phase 1 & Phase 2 data
+    this.version(DATABASE_VERSION).stores({
+      workspaces: 'id, &workspaceKey, updatedAt, createdAt',
+      appPreferences: 'id, &workspaceId, updatedAt',
+      ojtProfiles: 'id, &workspaceId, updatedAt',
+      workingSchedules: 'id, &workspaceId, updatedAt',
+      onboardingStates: 'id, &workspaceId, updatedAt',
     });
   }
 }
