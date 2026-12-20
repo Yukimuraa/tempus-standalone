@@ -1,18 +1,22 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowRight,
   CheckCircle2,
   Download,
   Eye,
   FilePlus2,
   FileText,
   Layers,
+  LayoutGrid,
   Pencil,
   RefreshCw,
   Trash2,
   Upload,
+  UploadCloud,
   X,
 } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
 import { Button } from '../../components/common/Button';
 import { DttrTemplateEditor } from '../../components/dttr/DttrTemplateEditor';
 import { PdfCanvasPreview } from '../../components/dttr/PdfCanvasPreview';
@@ -39,6 +43,10 @@ import {
   saveDttrTemplateMappings,
   uploadDttrTemplate,
 } from '../../services/dttrService';
+import {
+  generateSystemDttrPdfBuffer,
+  SYSTEM_TEMPLATE_NAME,
+} from '../../services/dttrSystemTemplate';
 import type {
   DttrDocumentRecord,
   DttrFieldMapping,
@@ -62,9 +70,14 @@ function getDefaultDateRange(): { from: string; to: string } {
   return { from: `${y}-${m}-01`, to: `${y}-${m}-${d}` };
 }
 
+const SYSTEM_TEMPLATE_OPTION = '__tempus_system_template__';
+
 export function DttrPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
   const { workspace, ojtProfile } = useWorkspace();
   const { records } = useAttendance(workspace?.id ?? null);
+
+  const showChooseTemplate = searchParams.get('chooseTemplate') === '1';
 
   const [tab, setTab] = useState<DttrTab>('templates');
   const [templates, setTemplates] = useState<DttrTemplateRecord[]>([]);
@@ -127,7 +140,9 @@ export function DttrPage() {
       setTemplates(tpls);
       setDocuments(docs);
       setSelectedTemplateId((prev) =>
-        prev && tpls.some((t) => t.id === prev) ? prev : tpls[0]?.id ?? '',
+        prev === SYSTEM_TEMPLATE_OPTION || (prev && tpls.some((t) => t.id === prev))
+          ? prev
+          : tpls[0]?.id ?? SYSTEM_TEMPLATE_OPTION,
       );
     } catch (err) {
       setFeedback({
@@ -148,10 +163,41 @@ export function DttrPage() {
     [templates, editingTemplateId],
   );
 
+  const isSystemTemplateSelected = selectedTemplateId === SYSTEM_TEMPLATE_OPTION;
+
   const selectedTemplate = useMemo(
-    () => templates.find((t) => t.id === selectedTemplateId) ?? null,
-    [templates, selectedTemplateId],
+    () =>
+      isSystemTemplateSelected
+        ? null
+        : templates.find((t) => t.id === selectedTemplateId) ?? null,
+    [isSystemTemplateSelected, templates, selectedTemplateId],
   );
+
+  const openTemplateSelection = () => {
+    setEditingTemplateId(null);
+    setFeedback(null);
+    setSearchParams({ chooseTemplate: '1' });
+  };
+
+  const leaveTemplateSelection = (nextTab: DttrTab) => {
+    setTab(nextTab);
+    setEditingTemplateId(null);
+    if (showChooseTemplate) {
+      setSearchParams({}, { replace: true });
+    }
+  };
+
+  const handleChooseUpload = () => {
+    setFeedback(null);
+    leaveTemplateSelection('templates');
+  };
+
+  const handleChooseSystem = () => {
+    setFeedback(null);
+    setSelectedTemplateId(SYSTEM_TEMPLATE_OPTION);
+    setGeneratedPreview(null);
+    leaveTemplateSelection('generate');
+  };
 
   const rangeSummary = useMemo(
     () => calculateDttrRangeSummary(records, dateFrom, dateTo),
@@ -246,7 +292,7 @@ export function DttrPage() {
   };
 
   const handleGenerate = async (saveToLibrary: boolean) => {
-    if (!selectedTemplate) {
+    if (!isSystemTemplateSelected && !selectedTemplate) {
       setFeedback({ type: 'error', message: 'Please select a PDF template first.' });
       return;
     }
@@ -258,16 +304,24 @@ export function DttrPage() {
     setFeedback(null);
     setIsGenerating(true);
     try {
-      const generated = await generateDttrPdfBuffer(selectedTemplate, {
+      const ctx = {
         profile: ojtProfile,
         studentName,
         allRecords: records,
         dateFrom,
         dateTo,
-      });
+      };
+      const generated = isSystemTemplateSelected
+        ? await generateSystemDttrPdfBuffer(ctx)
+        : await generateDttrPdfBuffer(selectedTemplate!, ctx);
+
+      const usedTemplateName = isSystemTemplateSelected
+        ? SYSTEM_TEMPLATE_NAME
+        : selectedTemplate!.name;
+      const usedTemplateId = isSystemTemplateSelected ? null : selectedTemplate!.id;
 
       const resolvedName =
-        docName.trim() || `${selectedTemplate.name} (${dateFrom || 'start'} to ${dateTo || 'latest'})`;
+        docName.trim() || `${usedTemplateName} (${dateFrom || 'start'} to ${dateTo || 'latest'})`;
       const fileName = `${resolvedName.replace(/[^a-zA-Z0-9._-]+/g, '-')}.pdf`;
 
       setGeneratedPreview({
@@ -277,8 +331,8 @@ export function DttrPage() {
 
       if (saveToLibrary) {
         await saveDttrDocument(workspace.id, {
-          templateId: selectedTemplate.id,
-          templateName: selectedTemplate.name,
+          templateId: usedTemplateId,
+          templateName: usedTemplateName,
           name: resolvedName,
           dateFrom,
           dateTo,
@@ -344,6 +398,14 @@ export function DttrPage() {
     <PageLayout
       title="Reports & DTTR"
       description="Manage your school's PDF DTTR templates, map OJT data fields, and generate completed documents offline."
+      actions={
+        !showChooseTemplate ? (
+          <Button variant="secondary" size="sm" onClick={openTemplateSelection}>
+            <LayoutGrid size={15} aria-hidden="true" />
+            <span>Choose Template</span>
+          </Button>
+        ) : undefined
+      }
     >
       <div className={styles.stack}>
         <input
@@ -374,12 +436,9 @@ export function DttrPage() {
           <button
             type="button"
             role="tab"
-            aria-selected={tab === 'templates'}
-            className={`${styles.tabBtn} ${tab === 'templates' ? styles.tabBtnActive : ''}`}
-            onClick={() => {
-              setTab('templates');
-              setEditingTemplateId(null);
-            }}
+            aria-selected={!showChooseTemplate && tab === 'templates'}
+            className={`${styles.tabBtn} ${!showChooseTemplate && tab === 'templates' ? styles.tabBtnActive : ''}`}
+            onClick={() => leaveTemplateSelection('templates')}
           >
             <Layers size={15} aria-hidden="true" />
             <span>Templates ({templates.length})</span>
@@ -387,12 +446,9 @@ export function DttrPage() {
           <button
             type="button"
             role="tab"
-            aria-selected={tab === 'generate'}
-            className={`${styles.tabBtn} ${tab === 'generate' ? styles.tabBtnActive : ''}`}
-            onClick={() => {
-              setTab('generate');
-              setEditingTemplateId(null);
-            }}
+            aria-selected={!showChooseTemplate && tab === 'generate'}
+            className={`${styles.tabBtn} ${!showChooseTemplate && tab === 'generate' ? styles.tabBtnActive : ''}`}
+            onClick={() => leaveTemplateSelection('generate')}
           >
             <FilePlus2 size={15} aria-hidden="true" />
             <span>Generate DTTR</span>
@@ -400,17 +456,73 @@ export function DttrPage() {
           <button
             type="button"
             role="tab"
-            aria-selected={tab === 'documents'}
-            className={`${styles.tabBtn} ${tab === 'documents' ? styles.tabBtnActive : ''}`}
-            onClick={() => {
-              setTab('documents');
-              setEditingTemplateId(null);
-            }}
+            aria-selected={!showChooseTemplate && tab === 'documents'}
+            className={`${styles.tabBtn} ${!showChooseTemplate && tab === 'documents' ? styles.tabBtnActive : ''}`}
+            onClick={() => leaveTemplateSelection('documents')}
           >
             <FileText size={15} aria-hidden="true" />
             <span>Generated Documents ({documents.length})</span>
           </button>
         </div>
+
+        {/* TEMPLATE SELECTION SCREEN (?chooseTemplate=1) */}
+        {showChooseTemplate ? (
+          <section className={styles.selectionCard} aria-labelledby="choose-dttr-heading">
+            <div className={styles.selectionHeader}>
+              <h2 id="choose-dttr-heading" className={styles.selectionTitle}>
+                Choose Your DTTR Template
+              </h2>
+              <p className={styles.selectionDesc}>
+                Select a template to generate your Daily Time &amp; Tasks Record.
+              </p>
+            </div>
+
+            <div className={styles.choiceGrid}>
+              <button
+                type="button"
+                className={styles.choiceCard}
+                onClick={handleChooseUpload}
+              >
+                <span className={styles.choiceIconBox}>
+                  <UploadCloud size={22} aria-hidden="true" />
+                </span>
+                <span className={styles.choiceTitle}>Upload Your Own Template</span>
+                <span className={styles.choiceDesc}>
+                  Upload a DTTR/DTR PDF template provided by your college or training agency.
+                </span>
+                <span className={styles.choiceBadge}>
+                  Custom PDF · {templates.length} uploaded
+                </span>
+                <span className={styles.choiceFooter}>
+                  <span>Open Templates &amp; Mapping</span>
+                  <ArrowRight size={15} aria-hidden="true" />
+                </span>
+              </button>
+
+              <button
+                type="button"
+                className={styles.choiceCard}
+                onClick={handleChooseSystem}
+              >
+                <span className={styles.choiceIconBox}>
+                  <FileText size={22} aria-hidden="true" />
+                </span>
+                <span className={styles.choiceTitle}>System Template</span>
+                <span className={styles.choiceDesc}>
+                  Use Tempus&apos;s built-in Daily Time &amp; Tasks Record template.
+                </span>
+                <span className={styles.choiceBadge}>
+                  Built-in Tempus layout · Not officially school-issued
+                </span>
+                <span className={styles.choiceFooter}>
+                  <span>Use System Template</span>
+                  <ArrowRight size={15} aria-hidden="true" />
+                </span>
+              </button>
+            </div>
+          </section>
+        ) : (
+        <>
 
         {/* TEMPLATES TAB */}
         {tab === 'templates' && editingTemplate ? (
@@ -582,32 +694,30 @@ export function DttrPage() {
                 </p>
               </div>
 
-              {templates.length === 0 ? (
-                <div className={styles.emptyState}>
-                  <FilePlus2 size={28} aria-hidden="true" />
-                  <h3 className={styles.emptyTitle}>Upload a template first</h3>
-                  <p>Add your school&apos;s DTTR PDF template in the Templates tab before generating.</p>
+              <div className={styles.generateGrid}>
+                <div className={styles.field}>
+                  <label htmlFor="gen-template" className={styles.label}>
+                    PDF Template
+                  </label>
+                  <select
+                    id="gen-template"
+                    className={styles.select}
+                    value={selectedTemplateId || SYSTEM_TEMPLATE_OPTION}
+                    onChange={(e) => {
+                      setSelectedTemplateId(e.target.value);
+                      setGeneratedPreview(null);
+                    }}
+                  >
+                    <option value={SYSTEM_TEMPLATE_OPTION}>
+                      {SYSTEM_TEMPLATE_NAME} (Built-in)
+                    </option>
+                    {templates.map((tpl) => (
+                      <option key={tpl.id} value={tpl.id}>
+                        {tpl.name} ({tpl.mappings.length} mapped)
+                      </option>
+                    ))}
+                  </select>
                 </div>
-              ) : (
-                <>
-                  <div className={styles.generateGrid}>
-                    <div className={styles.field}>
-                      <label htmlFor="gen-template" className={styles.label}>
-                        PDF Template
-                      </label>
-                      <select
-                        id="gen-template"
-                        className={styles.select}
-                        value={selectedTemplateId}
-                        onChange={(e) => setSelectedTemplateId(e.target.value)}
-                      >
-                        {templates.map((tpl) => (
-                          <option key={tpl.id} value={tpl.id}>
-                            {tpl.name} ({tpl.mappings.length} mapped)
-                          </option>
-                        ))}
-                      </select>
-                    </div>
                     <div className={styles.field}>
                       <label htmlFor="gen-student-name" className={styles.label}>
                         Student Name (optional)
@@ -679,6 +789,17 @@ export function DttrPage() {
                     </div>
                   </div>
 
+                  {isSystemTemplateSelected && (
+                    <div className={`${styles.statusBanner} ${styles.statusWarn}`}>
+                      <AlertTriangle size={16} style={{ flexShrink: 0 }} aria-hidden="true" />
+                      <span>
+                        Using the built-in <strong>{SYSTEM_TEMPLATE_NAME}</strong>. This layout is
+                        provided by Tempus for convenience and is not an official school-issued form
+                        unless approved by your institution.
+                      </span>
+                    </div>
+                  )}
+
                   {unavailableFields.length > 0 && (
                     <div className={`${styles.statusBanner} ${styles.statusWarn}`}>
                       <AlertTriangle size={16} style={{ flexShrink: 0 }} aria-hidden="true" />
@@ -709,8 +830,6 @@ export function DttrPage() {
                       <span>{isGenerating ? 'Saving…' : 'Generate & Save Locally'}</span>
                     </Button>
                   </div>
-                </>
-              )}
             </section>
 
             {generatedPreview && (
@@ -837,6 +956,8 @@ export function DttrPage() {
               </div>
             )}
           </section>
+        )}
+        </>
         )}
       </div>
 

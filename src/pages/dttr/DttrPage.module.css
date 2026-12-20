@@ -291,10 +291,120 @@
   color: var(--text-muted);
 }
 
+/* Template Selection Screen (?chooseTemplate=1) */
+.selectionCard {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card-lg);
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.selectionHeader {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.selectionTitle {
+  font-size: 1.25rem;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.selectionDesc {
+  font-size: 0.9rem;
+  color: var(--text-secondary);
+}
+
+.choiceGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.choiceCard {
+  text-align: left;
+  width: 100%;
+  background-color: var(--bg-subtle);
+  border: 1.5px solid var(--border);
+  border-radius: 16px;
+  padding: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
+}
+
+.choiceCard:hover {
+  border-color: var(--accent);
+  background-color: var(--bg-surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.choiceCard:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.choiceIconBox {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background-color: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  color: var(--accent-text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.choiceTitle {
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.choiceDesc {
+  font-size: 0.86rem;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.choiceBadge {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
+  font-size: 0.72rem;
+  font-weight: 700;
+  background-color: var(--bg-subtle-alt);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+}
+
+.choiceFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: auto;
+  padding-top: 4px;
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--accent-text);
+}
+
 @media (max-width: 780px) {
   .uploadGrid,
   .generateGrid,
-  .kpiStrip {
+  .kpiStrip,
+  .choiceGrid {
     grid-template-columns: minmax(0, 1fr);
   }
 }

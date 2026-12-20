@@ -4,6 +4,7 @@ import {
   Clock,
   GraduationCap,
   Pencil,
+  Printer,
   Search,
   X,
 } from 'lucide-react';
@@ -11,6 +12,7 @@ import { useSearchParams } from 'react-router-dom';
 import { AttendanceDetailModal } from '../../components/attendance/AttendanceDetailModal';
 import { EditAttendanceModal } from '../../components/attendance/EditAttendanceModal';
 import { Button } from '../../components/common/Button';
+import { PrintDttrModal } from '../../components/dttr/PrintDttrModal';
 import { PageLayout } from '../../components/layout/PageLayout';
 import { emitAttendanceUpdated, useAttendance } from '../../hooks/useAttendance';
 import { useWorkspace } from '../../hooks/useWorkspace';
@@ -44,6 +46,7 @@ export function AttendancePage() {
   const [page, setPage] = useState(1);
 
   const [logModalOpen, setLogModalOpen] = useState(false);
+  const [printModalOpen, setPrintModalOpen] = useState(false);
   const [editingRecord, setEditingRecord] = useState<AttendanceRecord | null>(null);
   const [detailRecord, setDetailRecord] = useState<AttendanceRecord | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<AttendanceRecord | null>(null);
@@ -115,10 +118,20 @@ export function AttendancePage() {
       title="Time Logs"
       description="Review your on-the-job training hours and daily session attendance."
       actions={
-        <Button variant="primary" size="sm" onClick={handleOpenNewLog}>
-          <Clock size={15} aria-hidden="true" />
-          <span>Log Hours</span>
-        </Button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => setPrintModalOpen(true)}
+          >
+            <Printer size={15} aria-hidden="true" />
+            <span>Print PDF</span>
+          </Button>
+          <Button variant="primary" size="sm" onClick={handleOpenNewLog}>
+            <Clock size={15} aria-hidden="true" />
+            <span>Log Hours</span>
+          </Button>
+        </div>
       }
     >
       <div className={styles.stack}>
@@ -345,6 +358,14 @@ export function AttendancePage() {
         schedule={workingSchedule?.schedule ?? null}
         onClose={handleCloseModal}
         onSaved={handleSaved}
+      />
+
+      <PrintDttrModal
+        isOpen={printModalOpen}
+        workspaceId={workspace.id}
+        profile={ojtProfile}
+        records={records}
+        onClose={() => setPrintModalOpen(false)}
       />
 
       <AttendanceDetailModal
