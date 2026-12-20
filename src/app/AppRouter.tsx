@@ -1,0 +1,81 @@
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { AppLoadingScreen, DatabaseErrorScreen } from '../components/common/StateScreens';
+import { AppShell } from '../components/layout/AppShell';
+import { useWorkspace } from '../hooks/useWorkspace';
+import {
+  AboutPage,
+  HelpSupportPage,
+  PrivacyPolicyPage,
+  TermsOfServicePage,
+} from '../pages/landing/InfoPages';
+import { LandingPage } from '../pages/landing/LandingPage';
+import {
+  CalendarPage,
+  DashboardPage,
+  JournalPage,
+  ProfilePage,
+  ReportsPage,
+  SettingsPage,
+  TimeLogsPage,
+} from '../pages/placeholders';
+import { WorkspaceSetupPage } from '../pages/workspace/WorkspaceSetupPage';
+
+function RootEntryRoute() {
+  const { workspace } = useWorkspace();
+  if (workspace) {
+    return <Navigate to="/app/dashboard" replace />;
+  }
+  return <LandingPage />;
+}
+
+function ProtectedAppShell() {
+  const { workspace } = useWorkspace();
+  if (!workspace) {
+    return <Navigate to="/setup" replace />;
+  }
+  return <AppShell workspace={workspace} />;
+}
+
+export function AppRouter() {
+  const { status, error, refreshWorkspace } = useWorkspace();
+
+  if (status === 'loading') {
+    return <AppLoadingScreen />;
+  }
+
+  if (status === 'error') {
+    return (
+      <DatabaseErrorScreen
+        message={error ?? 'Failed to initialize local browser storage.'}
+        onRetry={() => void refreshWorkspace()}
+      />
+    );
+  }
+
+  return (
+    <BrowserRouter>
+      <Routes>
+        <Route path="/" element={<RootEntryRoute />} />
+        <Route path="/landing" element={<LandingPage />} />
+        <Route path="/setup" element={<WorkspaceSetupPage />} />
+        <Route path="/about" element={<AboutPage />} />
+        <Route path="/privacy" element={<PrivacyPolicyPage />} />
+        <Route path="/terms" element={<TermsOfServicePage />} />
+        <Route path="/help" element={<HelpSupportPage />} />
+
+        <Route path="/app" element={<ProtectedAppShell />}>
+          <Route index element={<Navigate to="dashboard" replace />} />
+          <Route path="dashboard" element={<DashboardPage />} />
+          <Route path="time-logs" element={<TimeLogsPage />} />
+          <Route path="reports" element={<ReportsPage />} />
+          <Route path="calendar" element={<CalendarPage />} />
+          <Route path="journal" element={<JournalPage />} />
+          <Route path="profile" element={<ProfilePage />} />
+          <Route path="settings" element={<SettingsPage />} />
+        </Route>
+
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </BrowserRouter>
+  );
+}

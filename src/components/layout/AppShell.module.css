@@ -1,0 +1,92 @@
+.shell {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--bg-canvas);
+}
+
+.body {
+  flex: 1;
+  display: flex;
+  min-width: 0;
+}
+
+.main {
+  flex: 1;
+  min-width: 0;
+  padding: clamp(18px, 3vw, 28px);
+}
+
+@media (max-width: 768px) {
+  .main {
+    padding: 18px 16px calc(98px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+/* Quick-add placeholder dialog */
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  background-color: var(--backdrop-overlay);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.dialog {
+  width: 100%;
+  max-width: 400px;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card-mobile);
+  padding: 24px 22px;
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.dialogHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.dialogTitle {
+  font-size: 1.08rem;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.closeBtn {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  padding: 6px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.closeBtn:hover {
+  color: var(--text-primary);
+  background-color: var(--bg-subtle-alt);
+}
+
+.dialogBody {
+  font-size: 0.91rem;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+
+.dialogFooter {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 4px;
+}
