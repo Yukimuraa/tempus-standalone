@@ -4,6 +4,7 @@ import {
   Clock,
   GraduationCap,
   Pencil,
+  Search,
   X,
 } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
@@ -171,7 +172,7 @@ export function AttendancePage() {
             <span style={{ fontSize: '0.82rem', fontWeight: 500, color: 'var(--text-secondary)' }}>
               {records.length === 0
                 ? 'No records yet. Log your first training session to get started.'
-                : `${filtered.length} ${filtered.length === 1 ? 'record' : 'records'} total`}
+                : `${records.length} ${records.length === 1 ? 'record' : 'records'} total`}
             </span>
           </div>
 
@@ -191,11 +192,6 @@ export function AttendancePage() {
                   Log Your First Hours
                 </Button>
               </div>
-            </div>
-          ) : paginated.length === 0 ? (
-            <div className={styles.emptyState}>
-              <h3 className={styles.emptyTitle}>No matching records</h3>
-              <p>Try adjusting your search or date filters.</p>
             </div>
           ) : (
             <>
@@ -315,7 +311,7 @@ export function AttendancePage() {
               {totalPages > 1 && (
                 <div className={styles.pagination}>
                   <span>
-                    Page {currentPage} of {totalPages} ({filtered.length} records)
+                    Page {currentPage} of {totalPages} ({records.length} records)
                   </span>
                   <div className={styles.pageButtons}>
                     <Button

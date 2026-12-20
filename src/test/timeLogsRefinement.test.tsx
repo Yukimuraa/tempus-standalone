@@ -188,12 +188,8 @@ describe('Time Logs Refinement (Empty state, Simplified UI, View/Edit/Delete)', 
       expect(screen.getByText(/Built authentication mockup/i)).toBeInTheDocument();
     });
 
-    // Search filters by Task Accomplished
-    const searchInput = screen.getByLabelText('Search Task Accomplished');
-    fireEvent.change(searchInput, { target: { value: 'nonexistent task' } });
-    expect(screen.getByRole('heading', { name: 'No matching records' })).toBeInTheDocument();
-    fireEvent.change(searchInput, { target: { value: 'authentication' } });
-    expect(screen.getByText(/Built authentication mockup/i)).toBeInTheDocument();
+    // Verify removed UI controls are gone
+    expect(screen.queryByLabelText('Search Task Accomplished')).not.toBeInTheDocument();
 
     // Open View detail modal
     fireEvent.click(screen.getByRole('button', { name: 'View record for 2026-12-21' }));
