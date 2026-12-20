@@ -1,4 +1,15 @@
 import { CURRENT_WORKSPACE_SCHEMA_VERSION, db, type TempusDatabase } from '../db/database';
+import type {
+  AttendanceAuditRecord,
+  AttendanceAuditSnapshot,
+  AttendanceRecord,
+  AttendanceSession,
+  AttendanceSource,
+  AttendanceStatus,
+  BreakInterval,
+  SessionPeriod,
+  TempusBackupAttendance,
+} from '../types/attendance';
 import {
   DAYS_OF_WEEK,
   type AcademicInfoData,
@@ -292,6 +303,201 @@ function validateBackupOnboarding(raw: unknown): TempusBackupOnboarding {
   };
 }
 
+function isAttendanceStatusValue(value: unknown): value is AttendanceStatus {
+  return (
+    value === 'present' ||
+    value === 'late' ||
+    value === 'incomplete' ||
+    value === 'absent' ||
+    value === 'rest_day'
+  );
+}
+
+function isAttendanceSourceValue(value: unknown): value is AttendanceSource {
+  return value === 'timer' || value === 'manual';
+}
+
+function validateBreakArray(raw: unknown): BreakInterval[] {
+  if (!Array.isArray(raw)) {
+    throw new BackupValidationError('Backup attendance breaks must be an array.');
+  }
+  return raw.map((item) => {
+    if (!isPlainObject(item)) {
+      throw new BackupValidationError('Backup break entry must be an object.');
+    }
+    if (typeof item.id !== 'string' || item.id.trim().length === 0) {
+      throw new BackupValidationError('Backup break entry is missing a valid ID.');
+    }
+    if (!isIsoDateString(item.startAt)) {
+      throw new BackupValidationError('Backup break entry has an invalid startAt timestamp.');
+    }
+    if (item.endAt !== null && !isIsoDateString(item.endAt)) {
+      throw new BackupValidationError('Backup break entry has an invalid endAt timestamp.');
+    }
+    return {
+      id: item.id,
+      startAt: item.startAt,
+      endAt: item.endAt,
+    };
+  });
+}
+
+function validateSessionObject(raw: unknown, expectedPeriod: SessionPeriod): AttendanceSession {
+  if (!isPlainObject(raw)) {
+    throw new BackupValidationError(`Backup ${expectedPeriod} session must be an object.`);
+  }
+  if (
+    (raw.timeInAt !== null && !isIsoDateString(raw.timeInAt)) ||
+    (raw.timeOutAt !== null && !isIsoDateString(raw.timeOutAt)) ||
+    typeof raw.totalBreakSeconds !== 'number' ||
+    !Number.isFinite(raw.totalBreakSeconds) ||
+    typeof raw.rawDurationSeconds !== 'number' ||
+    !Number.isFinite(raw.rawDurationSeconds) ||
+    typeof raw.workingDurationSeconds !== 'number' ||
+    !Number.isFinite(raw.workingDurationSeconds) ||
+    typeof raw.taskAccomplished !== 'string'
+  ) {
+    throw new BackupValidationError(`Backup ${expectedPeriod} session contains invalid fields.`);
+  }
+  return {
+    period: expectedPeriod,
+    timeInAt: raw.timeInAt,
+    timeOutAt: raw.timeOutAt,
+    breaks: validateBreakArray(raw.breaks),
+    totalBreakSeconds: Math.max(0, raw.totalBreakSeconds),
+    rawDurationSeconds: Math.max(0, raw.rawDurationSeconds),
+    workingDurationSeconds: Math.max(0, raw.workingDurationSeconds),
+    taskAccomplished: raw.taskAccomplished,
+  };
+}
+
+function validateAuditSnapshotObject(raw: unknown): AttendanceAuditSnapshot {
+  if (!isPlainObject(raw)) {
+    throw new BackupValidationError('Backup audit snapshot must be an object.');
+  }
+  if (
+    typeof raw.date !== 'string' ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(raw.date) ||
+    (raw.timeInAt !== null && !isIsoDateString(raw.timeInAt)) ||
+    (raw.timeOutAt !== null && !isIsoDateString(raw.timeOutAt)) ||
+    !isAttendanceStatusValue(raw.status) ||
+    !isAttendanceSourceValue(raw.source) ||
+    typeof raw.notes !== 'string' ||
+    typeof raw.totalBreakSeconds !== 'number' ||
+    !Number.isFinite(raw.totalBreakSeconds) ||
+    typeof raw.workingDurationSeconds !== 'number' ||
+    !Number.isFinite(raw.workingDurationSeconds)
+  ) {
+    throw new BackupValidationError('Backup audit snapshot contains invalid fields.');
+  }
+  return {
+    date: raw.date,
+    timeInAt: raw.timeInAt,
+    timeOutAt: raw.timeOutAt,
+    breaks: validateBreakArray(raw.breaks),
+    totalBreakSeconds: Math.max(0, raw.totalBreakSeconds),
+    workingDurationSeconds: Math.max(0, raw.workingDurationSeconds),
+    status: raw.status,
+    source: raw.source,
+    notes: raw.notes,
+    ...(raw.morning !== undefined ? { morning: validateSessionObject(raw.morning, 'morning') } : {}),
+    ...(raw.afternoon !== undefined
+      ? { afternoon: validateSessionObject(raw.afternoon, 'afternoon') }
+      : {}),
+  };
+}
+
+function validateBackupAttendance(raw: unknown): TempusBackupAttendance {
+  if (!isPlainObject(raw)) {
+    throw new BackupValidationError('Backup attendance section must be a JSON object.');
+  }
+  if (!Array.isArray(raw.records) || !Array.isArray(raw.auditHistory)) {
+    throw new BackupValidationError(
+      'Backup attendance section must contain records and auditHistory arrays.',
+    );
+  }
+
+  const records: AttendanceRecord[] = raw.records.map((entry) => {
+    if (!isPlainObject(entry)) {
+      throw new BackupValidationError('Backup attendance record must be an object.');
+    }
+    if (
+      typeof entry.id !== 'string' ||
+      entry.id.trim().length === 0 ||
+      typeof entry.workspaceId !== 'string' ||
+      typeof entry.date !== 'string' ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(entry.date) ||
+      (entry.timeInAt !== null && !isIsoDateString(entry.timeInAt)) ||
+      (entry.timeOutAt !== null && !isIsoDateString(entry.timeOutAt)) ||
+      !isAttendanceStatusValue(entry.status) ||
+      !isAttendanceSourceValue(entry.source) ||
+      typeof entry.notes !== 'string' ||
+      typeof entry.totalBreakSeconds !== 'number' ||
+      !Number.isFinite(entry.totalBreakSeconds) ||
+      typeof entry.rawDurationSeconds !== 'number' ||
+      !Number.isFinite(entry.rawDurationSeconds) ||
+      typeof entry.workingDurationSeconds !== 'number' ||
+      !Number.isFinite(entry.workingDurationSeconds) ||
+      !isIsoDateString(entry.createdAt) ||
+      !isIsoDateString(entry.updatedAt)
+    ) {
+      throw new BackupValidationError('Backup attendance record contains invalid fields.');
+    }
+    return {
+      id: entry.id,
+      workspaceId: entry.workspaceId,
+      date: entry.date,
+      timeInAt: entry.timeInAt,
+      timeOutAt: entry.timeOutAt,
+      breaks: validateBreakArray(entry.breaks),
+      totalBreakSeconds: Math.max(0, entry.totalBreakSeconds),
+      rawDurationSeconds: Math.max(0, entry.rawDurationSeconds),
+      workingDurationSeconds: Math.max(0, entry.workingDurationSeconds),
+      status: entry.status,
+      source: entry.source,
+      notes: entry.notes,
+      ...(entry.morning !== undefined
+        ? { morning: validateSessionObject(entry.morning, 'morning') }
+        : {}),
+      ...(entry.afternoon !== undefined
+        ? { afternoon: validateSessionObject(entry.afternoon, 'afternoon') }
+        : {}),
+      createdAt: entry.createdAt,
+      updatedAt: entry.updatedAt,
+    };
+  });
+
+  const auditHistory: AttendanceAuditRecord[] = raw.auditHistory.map((entry) => {
+    if (!isPlainObject(entry)) {
+      throw new BackupValidationError('Backup attendance audit entry must be an object.');
+    }
+    if (
+      typeof entry.id !== 'string' ||
+      entry.id.trim().length === 0 ||
+      typeof entry.workspaceId !== 'string' ||
+      typeof entry.attendanceId !== 'string' ||
+      (entry.action !== 'created_manual' && entry.action !== 'corrected') ||
+      typeof entry.reason !== 'string' ||
+      !isIsoDateString(entry.changedAt)
+    ) {
+      throw new BackupValidationError('Backup attendance audit entry contains invalid fields.');
+    }
+    return {
+      id: entry.id,
+      workspaceId: entry.workspaceId,
+      attendanceId: entry.attendanceId,
+      action: entry.action,
+      reason: entry.reason,
+      previousValues:
+        entry.previousValues === null ? null : validateAuditSnapshotObject(entry.previousValues),
+      newValues: validateAuditSnapshotObject(entry.newValues),
+      changedAt: entry.changedAt,
+    };
+  });
+
+  return { records, auditHistory };
+}
+
 export function validateBackupPayload(raw: unknown): TempusBackupPayload {
   if (!isPlainObject(raw)) {
     throw new BackupValidationError('Backup file must contain a valid JSON object.');
@@ -372,6 +578,9 @@ export function validateBackupPayload(raw: unknown): TempusBackupPayload {
     if (raw.extensions.onboarding !== undefined) {
       extensions.onboarding = validateBackupOnboarding(raw.extensions.onboarding);
     }
+    if (raw.extensions.attendance !== undefined) {
+      extensions.attendance = validateBackupAttendance(raw.extensions.attendance);
+    }
   }
 
   return {
@@ -426,22 +635,35 @@ export async function exportWorkspaceBackup(
 ): Promise<ExportBackupResult> {
   const result = await database.transaction(
     'r',
-    database.workspaces,
-    database.appPreferences,
-    database.ojtProfiles,
-    database.workingSchedules,
-    database.onboardingStates,
+    [
+      database.workspaces,
+      database.appPreferences,
+      database.ojtProfiles,
+      database.workingSchedules,
+      database.onboardingStates,
+      database.attendanceRecords,
+      database.attendanceAuditLogs,
+    ],
     async () => {
       const workspace = await database.workspaces.get(workspaceId);
       if (!workspace || !isValidWorkspace(workspace)) {
         throw new WorkspaceNotFoundError('Active workspace could not be found to export.');
       }
 
-      const [prefs, ojtProfile, workingSchedule, onboardingState] = await Promise.all([
+      const [
+        prefs,
+        ojtProfile,
+        workingSchedule,
+        onboardingState,
+        attendanceRecords,
+        attendanceAuditLogs,
+      ] = await Promise.all([
         database.appPreferences.where('workspaceId').equals(workspaceId).first(),
         database.ojtProfiles.where('workspaceId').equals(workspaceId).first(),
         database.workingSchedules.where('workspaceId').equals(workspaceId).first(),
         database.onboardingStates.where('workspaceId').equals(workspaceId).first(),
+        database.attendanceRecords.where('workspaceId').equals(workspaceId).toArray(),
+        database.attendanceAuditLogs.where('workspaceId').equals(workspaceId).toArray(),
       ]);
 
       const validPrefs = isValidPreferences(prefs) ? prefs : null;
@@ -472,6 +694,13 @@ export async function exportWorkspaceBackup(
           ...(onboardingState?.draft ? { draft: onboardingState.draft } : {}),
         };
         extensions.onboarding = onboardingExport;
+      }
+
+      if (attendanceRecords.length > 0 || attendanceAuditLogs.length > 0) {
+        extensions.attendance = {
+          records: attendanceRecords,
+          auditHistory: attendanceAuditLogs,
+        };
       }
 
       const payload: TempusBackupPayload = {
@@ -549,11 +778,15 @@ export async function restoreWorkspaceBackup(
 
   return database.transaction(
     'rw',
-    database.workspaces,
-    database.appPreferences,
-    database.ojtProfiles,
-    database.workingSchedules,
-    database.onboardingStates,
+    [
+      database.workspaces,
+      database.appPreferences,
+      database.ojtProfiles,
+      database.workingSchedules,
+      database.onboardingStates,
+      database.attendanceRecords,
+      database.attendanceAuditLogs,
+    ],
     async () => {
       const allWorkspaces = await database.workspaces.toArray();
       const activeWorkspaces = allWorkspaces.filter(
@@ -593,6 +826,8 @@ export async function restoreWorkspaceBackup(
         await database.ojtProfiles.where('workspaceId').equals(sameKeyRecord.id).delete();
         await database.workingSchedules.where('workspaceId').equals(sameKeyRecord.id).delete();
         await database.onboardingStates.where('workspaceId').equals(sameKeyRecord.id).delete();
+        await database.attendanceRecords.where('workspaceId').equals(sameKeyRecord.id).delete();
+        await database.attendanceAuditLogs.where('workspaceId').equals(sameKeyRecord.id).delete();
       }
 
       const restoredWorkspace: WorkspaceRecord = {
@@ -697,6 +932,41 @@ export async function restoreWorkspaceBackup(
         await database.ojtProfiles.where('workspaceId').equals(targetWorkspaceId).delete();
         await database.workingSchedules.where('workspaceId').equals(targetWorkspaceId).delete();
         await database.onboardingStates.where('workspaceId').equals(targetWorkspaceId).delete();
+      }
+
+      // Restore attendance records & audit history if present (avoid duplicates by id and [workspaceId+date])
+      const attendanceBackup = validated.extensions?.attendance;
+      if (attendanceBackup) {
+        const seenDates = new Set<string>();
+        const dedupedRecords: AttendanceRecord[] = [];
+        for (const rec of attendanceBackup.records) {
+          if (seenDates.has(rec.date)) continue;
+          seenDates.add(rec.date);
+          dedupedRecords.push({
+            ...rec,
+            workspaceId: targetWorkspaceId,
+          });
+        }
+
+        await database.attendanceRecords.where('workspaceId').equals(targetWorkspaceId).delete();
+        await database.attendanceAuditLogs.where('workspaceId').equals(targetWorkspaceId).delete();
+
+        const validRecordIds = new Set<string>();
+        for (const rec of dedupedRecords) {
+          await database.attendanceRecords.put(rec);
+          validRecordIds.add(rec.id);
+        }
+
+        const seenAuditIds = new Set<string>();
+        for (const log of attendanceBackup.auditHistory) {
+          if (seenAuditIds.has(log.id)) continue;
+          if (!validRecordIds.has(log.attendanceId)) continue;
+          seenAuditIds.add(log.id);
+          await database.attendanceAuditLogs.put({
+            ...log,
+            workspaceId: targetWorkspaceId,
+          });
+        }
       }
 
       return {

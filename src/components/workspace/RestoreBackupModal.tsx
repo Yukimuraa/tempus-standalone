@@ -266,6 +266,16 @@ export function RestoreBackupModal({
                       : 'Not included (Phase 2 backup)'}
                   </span>
                 </div>
+                <div className={styles.summaryRow}>
+                  <span className={styles.summaryLabel}>Attendance Records</span>
+                  <span className={styles.summaryValue}>
+                    {payload.extensions?.attendance
+                      ? `${payload.extensions.attendance.records.length} record${
+                          payload.extensions.attendance.records.length === 1 ? '' : 's'
+                        } (included)`
+                      : 'Not included (Phase 2/3 backup)'}
+                  </span>
+                </div>
               </div>
 
               <p className={styles.hint}>

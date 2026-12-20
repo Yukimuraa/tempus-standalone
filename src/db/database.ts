@@ -1,6 +1,11 @@
 import Dexie, { type EntityTable } from 'dexie';
 import { generateWorkspaceId, generateWorkspaceKey } from '../services/workspaceKey';
 import type {
+  AttendanceAuditRecord,
+  AttendanceRecord,
+  AttendanceSession,
+} from '../types/attendance';
+import type {
   OjtProfileRecord,
   OnboardingStateRecord,
   WorkingScheduleRecord,
@@ -9,7 +14,7 @@ import type { ThemePreference } from '../types/theme';
 import type { AppPreferencesRecord, WorkspaceRecord } from '../types/workspace';
 
 export const DATABASE_NAME = 'TempusStandaloneDB';
-export const DATABASE_VERSION = 6;
+export const DATABASE_VERSION = 8;
 export const CURRENT_WORKSPACE_SCHEMA_VERSION = 3;
 
 interface LegacyV1WorkspaceRecord {
@@ -42,6 +47,8 @@ export class TempusDatabase extends Dexie {
   ojtProfiles!: EntityTable<OjtProfileRecord, 'id'>;
   workingSchedules!: EntityTable<WorkingScheduleRecord, 'id'>;
   onboardingStates!: EntityTable<OnboardingStateRecord, 'id'>;
+  attendanceRecords!: EntityTable<AttendanceRecord, 'id'>;
+  attendanceAuditLogs!: EntityTable<AttendanceAuditRecord, 'id'>;
 
   constructor(databaseName: string = DATABASE_NAME) {
     super(databaseName);
@@ -165,13 +172,85 @@ export class TempusDatabase extends Dexie {
     });
 
     // Phase 3: Add OJT onboarding stores while preserving all Phase 1 & Phase 2 data
-    this.version(DATABASE_VERSION).stores({
+    this.version(6).stores({
       workspaces: 'id, &workspaceKey, updatedAt, createdAt',
       appPreferences: 'id, &workspaceId, updatedAt',
       ojtProfiles: 'id, &workspaceId, updatedAt',
       workingSchedules: 'id, &workspaceId, updatedAt',
       onboardingStates: 'id, &workspaceId, updatedAt',
     });
+
+    // Phase 4: Add attendance & audit log stores while preserving all existing data
+    this.version(7).stores({
+      workspaces: 'id, &workspaceKey, updatedAt, createdAt',
+      appPreferences: 'id, &workspaceId, updatedAt',
+      ojtProfiles: 'id, &workspaceId, updatedAt',
+      workingSchedules: 'id, &workspaceId, updatedAt',
+      onboardingStates: 'id, &workspaceId, updatedAt',
+      attendanceRecords: 'id, workspaceId, &[workspaceId+date], date, status, updatedAt',
+      attendanceAuditLogs: 'id, workspaceId, attendanceId, changedAt',
+    });
+
+    // Phase 4 Enhancement: Backfill Morning/Afternoon session objects onto existing attendance records
+    this.version(DATABASE_VERSION)
+      .stores({
+        workspaces: 'id, &workspaceKey, updatedAt, createdAt',
+        appPreferences: 'id, &workspaceId, updatedAt',
+        ojtProfiles: 'id, &workspaceId, updatedAt',
+        workingSchedules: 'id, &workspaceId, updatedAt',
+        onboardingStates: 'id, &workspaceId, updatedAt',
+        attendanceRecords: 'id, workspaceId, &[workspaceId+date], date, status, updatedAt',
+        attendanceAuditLogs: 'id, workspaceId, attendanceId, changedAt',
+      })
+      .upgrade(async (tx) => {
+        const table = tx.table('attendanceRecords');
+        const records = (await table.toArray()) as AttendanceRecord[];
+
+        for (const rec of records) {
+          if (rec.morning && rec.afternoon) continue;
+
+          const emptyMorning: AttendanceSession = {
+            period: 'morning',
+            timeInAt: null,
+            timeOutAt: null,
+            breaks: [],
+            totalBreakSeconds: 0,
+            rawDurationSeconds: 0,
+            workingDurationSeconds: 0,
+            taskAccomplished: '',
+          };
+          const emptyAfternoon: AttendanceSession = {
+            period: 'afternoon',
+            timeInAt: null,
+            timeOutAt: null,
+            breaks: [],
+            totalBreakSeconds: 0,
+            rawDurationSeconds: 0,
+            workingDurationSeconds: 0,
+            taskAccomplished: '',
+          };
+
+          const legacyHour = rec.timeInAt ? new Date(rec.timeInAt).getHours() : 8;
+          const legacyIsAfternoon = Boolean(rec.timeInAt && legacyHour >= 12);
+
+          const populated: AttendanceSession = {
+            period: legacyIsAfternoon ? 'afternoon' : 'morning',
+            timeInAt: rec.timeInAt,
+            timeOutAt: rec.timeOutAt,
+            breaks: Array.isArray(rec.breaks) ? rec.breaks : [],
+            totalBreakSeconds: rec.totalBreakSeconds ?? 0,
+            rawDurationSeconds: rec.rawDurationSeconds ?? 0,
+            workingDurationSeconds: rec.workingDurationSeconds ?? 0,
+            taskAccomplished: rec.notes ?? '',
+          };
+
+          await table.put({
+            ...rec,
+            morning: rec.morning ?? (legacyIsAfternoon ? emptyMorning : populated),
+            afternoon: rec.afternoon ?? (legacyIsAfternoon ? populated : emptyAfternoon),
+          });
+        }
+      });
   }
 }
 

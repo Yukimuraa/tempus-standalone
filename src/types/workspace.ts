@@ -1,3 +1,4 @@
+import type { TempusBackupAttendance } from './attendance';
 import type { TempusBackupOnboarding } from './onboarding';
 import type { ThemePreference } from './theme';
 
@@ -36,6 +37,7 @@ export interface TempusBackupPreferences {
 
 export interface TempusBackupExtensions {
   onboarding?: TempusBackupOnboarding;
+  attendance?: TempusBackupAttendance;
   [key: string]: unknown;
 }
 

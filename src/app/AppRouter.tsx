@@ -2,6 +2,8 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AppLoadingScreen, DatabaseErrorScreen } from '../components/common/StateScreens';
 import { AppShell } from '../components/layout/AppShell';
 import { useWorkspace } from '../hooks/useWorkspace';
+import { AttendancePage } from '../pages/attendance/AttendancePage';
+import { DashboardPage } from '../pages/dashboard/DashboardPage';
 import {
   AboutPage,
   HelpSupportPage,
@@ -10,13 +12,7 @@ import {
 } from '../pages/landing/InfoPages';
 import { LandingPage } from '../pages/landing/LandingPage';
 import { OnboardingPage } from '../pages/onboarding/OnboardingPage';
-import {
-  CalendarPage,
-  DashboardPage,
-  JournalPage,
-  ReportsPage,
-  TimeLogsPage,
-} from '../pages/placeholders';
+import { CalendarPage, JournalPage, ReportsPage } from '../pages/placeholders';
 import { ProfilePage } from '../pages/profile/ProfilePage';
 import { SettingsPage } from '../pages/settings/SettingsPage';
 import { WorkspaceSetupPage } from '../pages/workspace/WorkspaceSetupPage';
@@ -84,7 +80,7 @@ export function AppRoutes() {
       <Route path="/app" element={<ProtectedAppShell />}>
         <Route index element={<Navigate to="dashboard" replace />} />
         <Route path="dashboard" element={<DashboardPage />} />
-        <Route path="time-logs" element={<TimeLogsPage />} />
+        <Route path="time-logs" element={<AttendancePage />} />
         <Route path="reports" element={<ReportsPage />} />
         <Route path="calendar" element={<CalendarPage />} />
         <Route path="journal" element={<JournalPage />} />

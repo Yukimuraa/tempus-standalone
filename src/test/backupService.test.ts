@@ -12,6 +12,11 @@ import {
   restoreWorkspaceBackup,
 } from '../services/backupService';
 import {
+  createManualAttendanceRecord,
+  getAttendanceAuditLogs,
+  getAttendanceRecords,
+} from '../services/attendanceService';
+import {
   completeOnboarding,
   createDefaultOnboardingFormData,
   getWorkspaceOnboardingBundle,
@@ -263,5 +268,49 @@ describe('backupService', () => {
     };
 
     expect(() => parseBackupJson(JSON.stringify(invalid))).toThrow(BackupValidationError);
+  });
+
+  it('exports and restores attendance records and audit history without duplicates', async () => {
+    const { workspace } = await createWorkspace({ name: 'Attendance Backup WS' }, testDb);
+    await createManualAttendanceRecord(
+      workspace.id,
+      {
+        date: '2026-12-21',
+        timeInAt: '2026-12-21T00:00:00.000Z',
+        timeOutAt: '2026-12-21T08:00:00.000Z',
+        breaks: [
+          {
+            id: 'brk-1',
+            startAt: '2026-12-21T04:00:00.000Z',
+            endAt: '2026-12-21T04:30:00.000Z',
+          },
+        ],
+        notes: 'Logged for backup test',
+        reason: 'Manual entry test',
+      },
+      null,
+      testDb,
+    );
+
+    const exported = await exportWorkspaceBackup(workspace.id, testDb);
+    expect(exported.payload.extensions?.attendance?.records).toHaveLength(1);
+    expect(exported.payload.extensions?.attendance?.auditHistory).toHaveLength(1);
+
+    const freshName = `TempusAttRestore_${Date.now()}`;
+    const freshDb = new TempusDatabase(freshName);
+    await initializeDatabase(freshDb);
+
+    const parsed = parseBackupJson(exported.json);
+    await restoreWorkspaceBackup(parsed, { allowReplaceExisting: false }, freshDb);
+
+    const restoredRecords = await getAttendanceRecords(workspace.id, freshDb);
+    const restoredLogs = await getAttendanceAuditLogs(workspace.id, undefined, freshDb);
+    expect(restoredRecords).toHaveLength(1);
+    expect(restoredRecords[0].totalBreakSeconds).toBe(1800);
+    expect(restoredLogs).toHaveLength(1);
+    expect(restoredLogs[0].reason).toBe('Manual entry test');
+
+    freshDb.close();
+    await Dexie.delete(freshName);
   });
 });

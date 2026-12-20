@@ -78,7 +78,10 @@ describe('AppRoutes workspace detection & onboarding routing', () => {
       onboardingStatus: 'completed',
     });
     expect(screen.getByRole('heading', { name: 'Dashboard' })).toBeInTheDocument();
-    expect(screen.getByText(/Local workspace: Returning Student Workspace/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/Returning Student Workspace/i).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText('Target Hours')).toBeInTheDocument();
+    expect(screen.getByText('Completed Hours')).toBeInTheDocument();
+    expect(screen.getByText('Overall OJT Completion')).toBeInTheDocument();
   });
 
   it('redirects /onboarding to /app/dashboard when onboarding is already completed', () => {
