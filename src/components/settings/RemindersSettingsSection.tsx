@@ -218,6 +218,20 @@ export function RemindersSettingsSection() {
         </div>
       </div>
 
+      {permission === 'default' && (
+        <p className={styles.note}>
+          Tempus requests browser permission only when you click the button above so it can show
+          system alerts for due reminders while the app is open.
+        </p>
+      )}
+      {permission === 'denied' && (
+        <p className={styles.note}>
+          Browser notification permission is currently denied. To receive system alerts, allow
+          notifications for this site in your browser settings. In-app reminders remain active in
+          the notification bell.
+        </p>
+      )}
+
       {feedback && (
         <div role="status" className={styles.feedback}>
           {feedback}

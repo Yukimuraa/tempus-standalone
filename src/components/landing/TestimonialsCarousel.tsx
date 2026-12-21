@@ -1,12 +1,12 @@
 import { Star } from 'lucide-react';
-import type { ApprovedTestimonial } from '../../data/testimonials';
+import type { PublicFeedbackItem } from '../../types/feedback';
 import styles from './TestimonialsCarousel.module.css';
 
 interface TestimonialsCarouselProps {
-  testimonials: ApprovedTestimonial[];
+  items: PublicFeedbackItem[];
 }
 
-function TestimonialCard({ item }: { item: ApprovedTestimonial }) {
+function FeedbackCard({ item }: { item: PublicFeedbackItem }) {
   return (
     <article className={styles.card} tabIndex={0}>
       <div className={styles.stars} aria-label={`${item.rating} out of 5 stars`}>
@@ -20,35 +20,45 @@ function TestimonialCard({ item }: { item: ApprovedTestimonial }) {
         ))}
       </div>
       <p className={styles.message}>{item.message}</p>
-      <span className={styles.author}>— {item.displayName}</span>
+      <span className={styles.author}>— {item.display_name}</span>
     </article>
   );
 }
 
-export function TestimonialsCarousel({ testimonials }: TestimonialsCarouselProps) {
-  if (testimonials.length === 0) {
+export function TestimonialsCarousel({ items }: TestimonialsCarouselProps) {
+  if (items.length === 0) {
     return (
       <div className={styles.emptyCard} role="status">
-        No published testimonials yet. Be the first to share your experience above — approved
-        reviews will be featured here.
+        No public feedback yet. Be the first to share your experience with Tempus above.
       </div>
     );
   }
 
-  const rowA = [...testimonials, ...testimonials];
-  const reversed = [...testimonials].reverse();
-  const rowB = [...reversed, ...reversed];
+  // Repeat items enough times so CSS -50% translateX loops seamlessly without gaps
+  const repeat = items.length < 4 ? Math.ceil(6 / items.length) : 2;
+  const baseRowA: PublicFeedbackItem[] = [];
+  for (let i = 0; i < repeat; i += 1) {
+    baseRowA.push(...items);
+  }
+  const rowA = [...baseRowA, ...baseRowA];
+
+  const reversed = [...items].reverse();
+  const baseRowB: PublicFeedbackItem[] = [];
+  for (let i = 0; i < repeat; i += 1) {
+    baseRowB.push(...reversed);
+  }
+  const rowB = [...baseRowB, ...baseRowB];
 
   return (
     <div
       className={styles.wrapper}
       role="region"
-      aria-label="Approved user testimonials"
+      aria-label="Public visitor feedback"
     >
       <div className={styles.row}>
         <div className={`${styles.track} ${styles.trackLeft}`}>
           {rowA.map((item, idx) => (
-            <TestimonialCard key={`a-${item.id}-${idx}`} item={item} />
+            <FeedbackCard key={`a-${item.id}-${idx}`} item={item} />
           ))}
         </div>
       </div>
@@ -56,7 +66,7 @@ export function TestimonialsCarousel({ testimonials }: TestimonialsCarouselProps
       <div className={styles.row}>
         <div className={`${styles.track} ${styles.trackRight}`}>
           {rowB.map((item, idx) => (
-            <TestimonialCard key={`b-${item.id}-${idx}`} item={item} />
+            <FeedbackCard key={`b-${item.id}-${idx}`} item={item} />
           ))}
         </div>
       </div>

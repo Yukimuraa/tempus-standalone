@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import { Check, Copy, Mail, Star } from 'lucide-react';
-import { APPROVED_TESTIMONIALS } from '../../data/testimonials';
 import { Button } from '../common/Button';
 import styles from './FeedbackSection.module.css';
 import { TestimonialsCarousel } from './TestimonialsCarousel';
@@ -237,7 +236,7 @@ export function FeedbackSection() {
             </p>
           </form>
 
-          <TestimonialsCarousel testimonials={APPROVED_TESTIMONIALS} />
+          <TestimonialsCarousel items={[]} />
         </div>
       </div>
     </section>

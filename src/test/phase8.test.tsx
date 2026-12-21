@@ -1,22 +1,29 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import Dexie from 'dexie';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { AboutSection } from '../components/landing/AboutSection';
-import {
-  buildFeedbackEmailBody,
-  buildFeedbackMailtoUrl,
-  FeedbackSection,
-  SUPPORT_EMAIL,
-} from '../components/landing/FeedbackSection';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MobileShowcaseSection } from '../components/landing/MobileShowcaseSection';
 import { TestimonialsCarousel } from '../components/landing/TestimonialsCarousel';
-import { LandingPage } from '../pages/landing/LandingPage';
 import { DATABASE_VERSION, TempusDatabase } from '../db/database';
 import { ThemeProvider } from '../hooks/useTheme';
 import { HelpSupportPage } from '../pages/landing/InfoPages';
-import { AboutTempusPage, FeedbackPage, SupportPage } from '../pages/landing/PublicPages';
+import { LandingPage } from '../pages/landing/LandingPage';
+import {
+  AboutTempusPage,
+  FeedbackPage,
+  SUPPORT_EMAIL,
+  SupportPage,
+} from '../pages/landing/PublicPages';
 import { exportWorkspaceBackup, restoreWorkspaceBackup } from '../services/backupService';
+import * as feedbackService from '../services/feedbackService';
+import {
+  cachePublicFeedback,
+  calculateFeedbackStatistics,
+  FEEDBACK_CACHE_KEY,
+  FeedbackValidationError,
+  readCachedPublicFeedback,
+  validateFeedbackInput,
+} from '../services/feedbackService';
 import { createDefaultOnboardingFormData } from '../services/onboardingService';
 import { evaluateDueReminders } from '../services/reminderScheduler';
 import {
@@ -30,6 +37,24 @@ import {
   syncDueReminders,
 } from '../services/reminderService';
 import { createWorkspace } from '../services/workspaceService';
+import type { PublicFeedbackItem } from '../types/feedback';
+
+const SAMPLE_FEEDBACK: PublicFeedbackItem[] = [
+  {
+    id: 'fb-1',
+    display_name: 'Student One',
+    rating: 5,
+    message: 'Very clean offline OJT tracker.',
+    created_at: '2026-12-20T10:00:00.000Z',
+  },
+  {
+    id: 'fb-2',
+    display_name: 'Student Two',
+    rating: 4,
+    message: 'Calendar and daily journal work nicely together.',
+    created_at: '2026-12-21T10:00:00.000Z',
+  },
+];
 
 describe('Phase 8: Reminder Scheduling, Persistence, Isolation & Backup', () => {
   let db: TempusDatabase;
@@ -61,7 +86,6 @@ describe('Phase 8: Reminder Scheduling, Persistence, Isolation & Backup', () => 
     expect(loaded.timeInMinutesBefore).toBe(30);
     expect(loaded.dailyJournalTime).toBe('19:30');
 
-    // Another workspace stays isolated with defaults
     const other = await getReminderSettings('other-ws', db);
     expect(other.timeInMinutesBefore).toBe(15);
     expect(other.dailyJournalTime).toBe('18:00');
@@ -69,13 +93,11 @@ describe('Phase 8: Reminder Scheduling, Persistence, Isolation & Backup', () => 
 
   it('evaluates Time In, Time Out, Journal, and Progress reminders respecting schedule, holidays, and deduplication', () => {
     const defaults = createDefaultOnboardingFormData('2026-12-01');
-    const fixedSchedule = defaults.schedule; // Mon-Fri 08:00-17:00
+    const fixedSchedule = defaults.schedule;
     const settings = createDefaultReminderSettings('ws-1');
 
-    // Monday 2026-12-21 at 07:45 -> Time In due (15 min before 08:00)
-    const monMorning = new Date(2026, 11, 21, 7, 45, 0);
     const dueMorning = evaluateDueReminders({
-      now: monMorning,
+      now: new Date(2026, 11, 21, 7, 45, 0),
       settings,
       schedule: fixedSchedule,
       holidays: [],
@@ -85,7 +107,6 @@ describe('Phase 8: Reminder Scheduling, Persistence, Isolation & Backup', () => 
     });
     expect(dueMorning.map((d) => d.type)).toEqual(['time_in']);
 
-    // Confirmed holiday skips Time In & Time Out
     const dueHoliday = evaluateDueReminders({
       now: new Date(2026, 11, 21, 18, 5, 0),
       settings,
@@ -123,7 +144,6 @@ describe('Phase 8: Reminder Scheduling, Persistence, Isolation & Backup', () => 
     });
     expect(dueHoliday).toHaveLength(0);
 
-    // Flexible schedule skips fixed shift Time In / Time Out
     const flexible = { ...fixedSchedule, scheduleType: 'flexible' as const };
     const dueFlex = evaluateDueReminders({
       now: new Date(2026, 11, 21, 18, 5, 0),
@@ -136,10 +156,8 @@ describe('Phase 8: Reminder Scheduling, Persistence, Isolation & Backup', () => 
     });
     expect(dueFlex.map((d) => d.type)).toEqual(['daily_journal']);
 
-    // Sunday at 18:05 triggers Daily Journal + Weekly OJT Progress
-    const sunEvening = new Date(2026, 11, 20, 18, 5, 0);
     const dueSun = evaluateDueReminders({
-      now: sunEvening,
+      now: new Date(2026, 11, 20, 18, 5, 0),
       settings,
       schedule: fixedSchedule,
       holidays: [],
@@ -164,7 +182,6 @@ describe('Phase 8: Reminder Scheduling, Persistence, Isolation & Backup', () => 
     );
     expect(firstBatch.length).toBeGreaterThanOrEqual(2);
 
-    // Re-running does not create duplicates
     const secondBatch = await syncDueReminders(
       workspace.id,
       defaults.schedule,
@@ -181,10 +198,11 @@ describe('Phase 8: Reminder Scheduling, Persistence, Isolation & Backup', () => 
     await markAllNotificationsRead(workspace.id, db);
     expect((await listNotifications(workspace.id, db)).every((n) => n.isRead)).toBe(true);
 
-    // Backup export + restore into clean DB
     const exported = await exportWorkspaceBackup(workspace.id, db);
     expect(exported.payload.extensions?.reminders?.settings?.timeInMinutesBefore).toBe(20);
     expect(exported.payload.extensions?.reminders?.notifications.length).toBe(list.length);
+    // Ensure public feedback is never mixed into private workspace backups
+    expect(exported.payload.extensions?.feedback).toBeUndefined();
 
     const db2 = new TempusDatabase(`tempus_phase8_restore_${Math.random().toString(36).slice(2)}`);
     await db2.open();
@@ -202,78 +220,120 @@ describe('Phase 8: Reminder Scheduling, Persistence, Isolation & Backup', () => 
   });
 });
 
-describe('Phase 8: Feedback, Testimonials, About, Support & Mobile Showcase', () => {
-  afterEach(() => cleanup());
+describe('Phase 8: Shared Public Feedback (Supabase), Stats & Carousel', () => {
+  beforeEach(() => {
+    window.localStorage.removeItem(FEEDBACK_CACHE_KEY);
+  });
 
-  it('builds prefilled feedback email content and validates rating/message', () => {
-    const body = buildFeedbackEmailBody({
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+    window.localStorage.removeItem(FEEDBACK_CACHE_KEY);
+  });
+
+  it('validates required Name, Star Rating, Message, and rejects honeypot submissions', () => {
+    expect(() =>
+      validateFeedbackInput({ displayName: '   ', rating: 5, message: 'Great app!' }),
+    ).toThrow(FeedbackValidationError);
+    expect(() =>
+      validateFeedbackInput({ displayName: 'Alex', rating: 0, message: 'Great app!' }),
+    ).toThrow(/star rating/i);
+    expect(() =>
+      validateFeedbackInput({ displayName: 'Alex', rating: 4, message: 'Hi' }),
+    ).toThrow(/at least 5/i);
+    expect(() =>
+      validateFeedbackInput({
+        displayName: 'Bot',
+        rating: 5,
+        message: 'Spam message',
+        honeypot: 'http://spam.example',
+      }),
+    ).toThrow(/spam protection/i);
+
+    expect(
+      validateFeedbackInput({ displayName: '  Alex   Rivera ', rating: 5, message: '  Works great! ' }),
+    ).toEqual({
+      display_name: 'Alex Rivera',
       rating: 5,
-      message: 'Very helpful OJT tracker!',
-      displayName: 'Alex',
-      email: 'alex@example.com',
+      message: 'Works great!',
     });
-    expect(body).toContain('Star Rating: 5 / 5');
-    expect(body).toContain('Very helpful OJT tracker!');
-    expect(body).toContain('Alex');
-    expect(body).toContain('alex@example.com');
-
-    const url = buildFeedbackMailtoUrl({ rating: 5, message: 'Great!' });
-    expect(url).toContain(`mailto:${SUPPORT_EMAIL}`);
-    expect(url).toContain('Tempus%20User%20Feedback');
-
-    render(<FeedbackSection />);
-    expect(screen.getByRole('heading', { name: 'Share Your Experience' })).toBeInTheDocument();
-
-    // Submit without rating shows validation error
-    fireEvent.click(screen.getByRole('button', { name: /Submit Feedback/i }));
-    expect(screen.getByRole('alert')).toHaveTextContent(/star rating/i);
-
-    // Select 4 stars, submit without message shows validation error
-    fireEvent.click(screen.getByRole('radio', { name: '4 stars' }));
-    fireEvent.click(screen.getByRole('button', { name: /Submit Feedback/i }));
-    expect(screen.getByRole('alert')).toHaveTextContent(/feedback message/i);
   });
 
-  it('renders honest empty state for testimonials and 2-row carousel when entries exist', () => {
-    const { rerender } = render(<TestimonialsCarousel testimonials={[]} />);
-    expect(screen.getByText(/No published testimonials yet/i)).toBeInTheDocument();
+  it('calculates real statistics, distribution, and caches feedback locally', () => {
+    expect(calculateFeedbackStatistics([])).toEqual({
+      total: 0,
+      average: 0,
+      distribution: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 },
+    });
 
-    rerender(
-      <TestimonialsCarousel
-        testimonials={[
-          { id: 't1', rating: 5, message: 'Smooth experience!', displayName: 'Student A' },
-        ]}
-      />,
-    );
-    expect(screen.getByRole('region', { name: /Approved user testimonials/i })).toBeInTheDocument();
+    const stats = calculateFeedbackStatistics(SAMPLE_FEEDBACK);
+    expect(stats.total).toBe(2);
+    expect(stats.average).toBe(4.5);
+    expect(stats.distribution[5]).toBe(1);
+    expect(stats.distribution[4]).toBe(1);
+
+    cachePublicFeedback(SAMPLE_FEEDBACK);
+    expect(readCachedPublicFeedback()).toHaveLength(2);
   });
 
-  it('renders About publisher/developer/copyright, Support mailto link, and Mobile Showcase tabs', () => {
-    const year = String(new Date().getFullYear());
+  it('renders FeedbackPage with only Name, Star Rating, Message, updates stats after submit, and handles empty carousel', async () => {
+    const fetchSpy = vi
+      .spyOn(feedbackService, 'fetchPublicFeedback')
+      .mockResolvedValue({ items: [], source: 'live' });
+    const submitSpy = vi
+      .spyOn(feedbackService, 'submitPublicFeedback')
+      .mockResolvedValue(SAMPLE_FEEDBACK[0]);
+
     render(
       <ThemeProvider>
-        <MemoryRouter>
-          <AboutSection />
-          <MobileShowcaseSection />
-          <HelpSupportPage />
+        <MemoryRouter initialEntries={['/feedback']}>
+          <Routes>
+            <Route path="/feedback" element={<FeedbackPage />} />
+          </Routes>
         </MemoryRouter>
       </ThemeProvider>,
     );
 
-    expect(screen.getAllByText(/JOEMARIE DAMASING/i).length).toBeGreaterThanOrEqual(1);
-    expect(screen.getAllByText(new RegExp(year)).length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByRole('heading', { name: 'Experience the Tracker on Mobile' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: SUPPORT_EMAIL })).toHaveAttribute(
-      'href',
-      `mailto:${SUPPORT_EMAIL}`,
-    );
-    expect(screen.getByText(/Need Further Assistance\?/i)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByText(/No public feedback yet/i)).toBeInTheDocument();
+    });
 
-    fireEvent.click(screen.getByRole('tab', { name: /Calendar/i }));
-    expect(screen.getByRole('tab', { name: /Calendar/i })).toHaveAttribute('aria-selected', 'true');
+    // Strictly NO email field or mailto button on /feedback
+    expect(screen.queryByLabelText(/Email/i)).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/Your name, rating, and feedback message will be publicly visible/i),
+    ).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Student One' } });
+    fireEvent.click(screen.getByRole('radio', { name: '5 stars' }));
+    fireEvent.change(screen.getByLabelText('Feedback Message'), {
+      target: { value: 'Very clean offline OJT tracker.' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Submit Feedback/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/has been published publicly/i)).toBeInTheDocument();
+    });
+    expect(submitSpy).toHaveBeenCalledTimes(1);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('5 / 5')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: /Public visitor feedback/i })).toBeInTheDocument();
   });
 
-  it('navigates from Footer links to dedicated /feedback, /about, and /support pages without modals and accepts typing in every feedback field', () => {
+  it('renders honest empty state and two-row carousel in TestimonialsCarousel', () => {
+    const { rerender } = render(<TestimonialsCarousel items={[]} />);
+    expect(screen.getByText(/No public feedback yet/i)).toBeInTheDocument();
+
+    rerender(<TestimonialsCarousel items={SAMPLE_FEEDBACK} />);
+    expect(screen.getByRole('region', { name: /Public visitor feedback/i })).toBeInTheDocument();
+  });
+
+  it('navigates from Footer links to dedicated /feedback, /about, and /support pages without modals', async () => {
+    vi.spyOn(feedbackService, 'fetchPublicFeedback').mockResolvedValue({
+      items: [],
+      source: 'unconfigured',
+    });
+
     render(
       <ThemeProvider>
         <MemoryRouter initialEntries={['/landing']}>
@@ -288,41 +348,14 @@ describe('Phase 8: Feedback, Testimonials, About, Support & Mobile Showcase', ()
       </ThemeProvider>,
     );
 
-    // LandingPage stays concise — no separate full-page Feedback, About, or Support sections
-    expect(screen.queryByRole('heading', { name: 'Share Your Experience' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Need Further Assistance?' })).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Experience the Tracker on Mobile' })).toBeInTheDocument();
 
-    // Footer -> Feedback & Ratings (/feedback page, zero modal dialog)
-    fireEvent.click(screen.getByRole('link', { name: 'Feedback & Ratings' }));
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Share Your Experience' })).toBeInTheDocument();
-
-    const msgInput = screen.getByLabelText(/Feedback Message/i);
-    const nameInput = screen.getByLabelText(/Display Name/i);
-    const emailInput = screen.getByLabelText(/Email Address/i);
-    fireEvent.change(msgInput, { target: { value: 'Clean and easy to use offline!' } });
-    fireEvent.change(nameInput, { target: { value: 'Jordan' } });
-    fireEvent.change(emailInput, { target: { value: 'jordan@example.com' } });
-    expect(msgInput).toHaveValue('Clean and easy to use offline!');
-    expect(nameInput).toHaveValue('Jordan');
-    expect(emailInput).toHaveValue('jordan@example.com');
-
-    // Validation catches missing star rating
-    fireEvent.click(screen.getByRole('button', { name: /Submit Feedback/i }));
-    expect(screen.getByRole('alert')).toHaveTextContent(/star rating/i);
-    fireEvent.click(screen.getByRole('radio', { name: '5 stars' }));
-    expect(screen.getByRole('radio', { name: '5 stars' })).toHaveAttribute('aria-checked', 'true');
-    expect(screen.getByText(/No published testimonials yet/i)).toBeInTheDocument();
-
-    // Footer -> About Tempus (/about page, zero modal dialog)
     fireEvent.click(screen.getByRole('link', { name: 'About Tempus' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'About Tempus' })).toBeInTheDocument();
-    expect(screen.getByText(/Publisher/i)).toBeInTheDocument();
-    expect(screen.getAllByText(/JOEMARIE DAMASING/i).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText(/JOEMARIE DAMASING/).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText(/useful reporting tools/i)).toBeInTheDocument();
 
-    // Footer -> Help & Support (/support page, zero modal dialog)
     fireEvent.click(screen.getByRole('link', { name: 'Help & Support' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Need Further Assistance?' })).toBeInTheDocument();
@@ -330,5 +363,16 @@ describe('Phase 8: Feedback, Testimonials, About, Support & Mobile Showcase', ()
       'href',
       `mailto:${SUPPORT_EMAIL}`,
     );
+
+    fireEvent.click(screen.getByRole('link', { name: 'Feedback & Ratings' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Share Your Experience' })).toBeInTheDocument();
+    expect(screen.getByText(/not connected yet/i)).toBeInTheDocument();
+  });
+
+  it('renders Mobile Showcase tabs cleanly', () => {
+    render(<MobileShowcaseSection />);
+    fireEvent.click(screen.getByRole('tab', { name: /Calendar/i }));
+    expect(screen.getByRole('tab', { name: /Calendar/i })).toHaveAttribute('aria-selected', 'true');
   });
 });
