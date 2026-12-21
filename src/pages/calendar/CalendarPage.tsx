@@ -327,7 +327,14 @@ export function CalendarPage() {
                   >
                     <div className={styles.dayNumRow}>
                       <span className={styles.dayNum}>{cell.dayNumber}</span>
-                      {cell.isToday && <span className={styles.todayDot}>Today</span>}
+                      {cell.isToday && (
+                        <span className={styles.todayDot} title="Today">
+                          <span className={styles.todayDotFull}>Today</span>
+                          <span className={styles.todayDotShort} aria-hidden="true">
+                            T
+                          </span>
+                        </span>
+                      )}
                     </div>
 
                     {status === 'logged' && (

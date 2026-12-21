@@ -6,6 +6,7 @@ import { AcademicInfoStep } from '../../components/onboarding/AcademicInfoStep';
 import { CompanyPlacementStep } from '../../components/onboarding/CompanyPlacementStep';
 import { OjtRequirementsStep } from '../../components/onboarding/OjtRequirementsStep';
 import { WorkingScheduleStep } from '../../components/onboarding/WorkingScheduleStep';
+import { ProfilePictureSection } from '../../components/profile/ProfilePictureSection';
 import { useWorkspace } from '../../hooks/useWorkspace';
 import {
   buildFormDataFromBundle,
@@ -140,6 +141,8 @@ export function ProfilePage() {
       }
     >
       <div className={styles.stack}>
+        <ProfilePictureSection />
+
         <div className={styles.tabs} role="tablist" aria-label="OJT profile sections">
           {TABS.map((tab) => (
             <button

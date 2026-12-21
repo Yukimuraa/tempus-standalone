@@ -1,4 +1,6 @@
 import { NavLink } from 'react-router-dom';
+import { useWorkspace } from '../../hooks/useWorkspace';
+import { UserAvatar } from '../common/UserAvatar';
 import { PRIMARY_NAV_ITEMS, SECONDARY_NAV_ITEMS } from './navItems';
 import styles from './Sidebar.module.css';
 
@@ -7,6 +9,9 @@ interface SidebarProps {
 }
 
 export function Sidebar({ collapsed }: SidebarProps) {
+  const { workspace, ojtProfile } = useWorkspace();
+  const displayName = ojtProfile?.academic.studentFullName?.trim() || workspace?.name || 'Profile';
+
   return (
     <aside
       className={`${styles.sidebar} ${collapsed ? styles.collapsed : ''}`}
@@ -46,6 +51,23 @@ export function Sidebar({ collapsed }: SidebarProps) {
             {!collapsed && <span>{label}</span>}
           </NavLink>
         ))}
+
+        {workspace && (
+          <NavLink
+            to="/app/profile"
+            title={collapsed ? displayName : undefined}
+            aria-label={`${displayName} profile`}
+            className={styles.profileRow}
+          >
+            <UserAvatar
+              src={workspace.avatarDataUrl}
+              name={ojtProfile?.academic.studentFullName}
+              fallbackName={workspace.name}
+              size={28}
+            />
+            {!collapsed && <span className={styles.profileName}>{displayName}</span>}
+          </NavLink>
+        )}
       </nav>
     </aside>
   );

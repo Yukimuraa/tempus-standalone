@@ -55,6 +55,7 @@ import type {
   TempusBackupPayload,
   WorkspaceRecord,
 } from '../types/workspace';
+import { isValidAvatarDataUrl } from './avatarService';
 import { arrayBufferToBase64, base64ToArrayBuffer } from './dttrPdfService';
 import {
   createDefaultOnboardingFormData,
@@ -583,6 +584,14 @@ export function validateBackupPayload(raw: unknown): TempusBackupPayload {
     throw new BackupValidationError('Backup workspace has an invalid schema version.');
   }
 
+  if (
+    ws.avatarDataUrl !== undefined &&
+    ws.avatarDataUrl !== null &&
+    !isValidAvatarDataUrl(ws.avatarDataUrl)
+  ) {
+    throw new BackupValidationError('Backup workspace profile picture data is invalid.');
+  }
+
   if (!isPlainObject(raw.preferences)) {
     throw new BackupValidationError('Backup is missing workspace preferences.');
   }
@@ -627,6 +636,7 @@ export function validateBackupPayload(raw: unknown): TempusBackupPayload {
       id: ws.id.trim(),
       workspaceKey: normalizeWorkspaceKey(ws.workspaceKey),
       name: validatedName,
+      ...(ws.avatarDataUrl !== undefined ? { avatarDataUrl: ws.avatarDataUrl } : {}),
       createdAt: ws.createdAt,
       updatedAt: ws.updatedAt,
       schemaVersion: ws.schemaVersion,
@@ -1025,6 +1035,9 @@ export async function exportWorkspaceBackup(
           id: workspace.id,
           workspaceKey: workspace.workspaceKey,
           name: workspace.name,
+          ...(workspace.avatarDataUrl !== undefined
+            ? { avatarDataUrl: workspace.avatarDataUrl }
+            : {}),
           createdAt: workspace.createdAt,
           updatedAt: workspace.updatedAt,
           schemaVersion: workspace.schemaVersion,
@@ -1159,6 +1172,9 @@ export async function restoreWorkspaceBackup(
         id: targetWorkspaceId,
         workspaceKey: validated.workspace.workspaceKey,
         name: validated.workspace.name,
+        ...(validated.workspace.avatarDataUrl !== undefined
+          ? { avatarDataUrl: validated.workspace.avatarDataUrl }
+          : {}),
         createdAt: validated.workspace.createdAt,
         updatedAt: now,
         schemaVersion: Math.max(

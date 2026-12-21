@@ -62,11 +62,10 @@
 }
 
 .toolbar {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: nowrap;
+  gap: 8px;
   min-width: 0;
 }
 
@@ -87,16 +86,16 @@
   flex-shrink: 0;
 }
 
-.todayLabelFull {
+.navGroup .todayLabelFull {
   display: inline;
 }
 
-.todayLabelShort {
+.navGroup .todayLabelShort {
   display: none;
 }
 
-.navIconBtn,
-.todayBtn {
+.navGroup .navIconBtn,
+.navGroup .todayBtn {
   flex-shrink: 0;
 }
 
@@ -190,6 +189,16 @@
   font-weight: 800;
   color: var(--accent-text);
   text-transform: uppercase;
+  flex-shrink: 0;
+  line-height: 1;
+}
+
+.todayDotFull {
+  display: inline;
+}
+
+.todayDotShort {
+  display: none;
 }
 
 .statusPill {
@@ -382,23 +391,32 @@
   .calendarCard {
     padding: 14px 10px;
   }
+  .toolbar {
+    gap: 6px;
+  }
   .monthTitle {
-    font-size: 1rem;
+    font-size: 0.98rem;
   }
-  .todayLabelFull {
-    display: none;
+  .navGroup {
+    gap: 4px;
   }
-  .todayLabelShort {
-    display: inline;
+  .navGroup .todayBtn .todayLabelFull {
+    display: none !important;
+  }
+  .navGroup .todayBtn .todayLabelShort {
+    display: inline !important;
     font-weight: 800;
     line-height: 1;
   }
-  .navIconBtn,
-  .todayBtn {
-    width: 32px;
-    height: 32px;
-    min-width: 32px;
+  .navGroup .navIconBtn,
+  .navGroup .todayBtn {
+    width: 34px;
+    height: 34px;
+    min-width: 34px;
+    min-height: 34px;
     padding: 0;
+    gap: 0;
+    overflow: hidden;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -413,6 +431,14 @@
   }
   .dayNum {
     font-size: 0.78rem;
+  }
+  .todayDot .todayDotFull {
+    display: none !important;
+  }
+  .todayDot .todayDotShort {
+    display: inline !important;
+    font-size: 0.62rem;
+    font-weight: 800;
   }
   .statusPill span {
     display: none;

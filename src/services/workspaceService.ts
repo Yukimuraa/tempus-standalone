@@ -1,6 +1,7 @@
 import { CURRENT_WORKSPACE_SCHEMA_VERSION, db, type TempusDatabase } from '../db/database';
 import type { ThemePreference } from '../types/theme';
 import type { AppPreferencesRecord, WorkspaceRecord } from '../types/workspace';
+import { isValidAvatarDataUrl } from './avatarService';
 import {
   generateWorkspaceId,
   generateWorkspaceKey,
@@ -342,5 +343,35 @@ export async function updateWorkspaceTimePickerSound(
 
     await database.appPreferences.put(next);
     return next;
+  });
+}
+
+/**
+ * Persists or clears the workspace's local profile picture (avatarDataUrl).
+ * Uses a non-indexed optional property on the existing workspaces store (no migration needed).
+ */
+export async function updateWorkspaceAvatar(
+  workspaceId: string,
+  avatarDataUrl: string | null,
+  database: TempusDatabase = db,
+): Promise<WorkspaceRecord> {
+  if (avatarDataUrl !== null && !isValidAvatarDataUrl(avatarDataUrl)) {
+    throw new WorkspaceValidationError('Invalid profile picture format.');
+  }
+
+  return database.transaction('rw', database.workspaces, async () => {
+    const existing = await database.workspaces.get(workspaceId);
+    if (!existing || !isValidWorkspace(existing)) {
+      throw new WorkspaceNotFoundError('Workspace not found for profile picture update.');
+    }
+
+    const updated: WorkspaceRecord = {
+      ...existing,
+      avatarDataUrl,
+      updatedAt: new Date().toISOString(),
+    };
+
+    await database.workspaces.put(updated);
+    return updated;
   });
 }

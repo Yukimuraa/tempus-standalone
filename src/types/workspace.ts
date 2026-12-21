@@ -9,6 +9,7 @@ export interface WorkspaceRecord {
   id: string;
   workspaceKey: string;
   name: string;
+  avatarDataUrl?: string | null;
   createdAt: string;
   updatedAt: string;
   schemaVersion: number;
@@ -28,6 +29,7 @@ export interface TempusBackupWorkspace {
   id: string;
   workspaceKey: string;
   name: string;
+  avatarDataUrl?: string | null;
   createdAt: string;
   updatedAt: string;
   schemaVersion: number;

@@ -7,6 +7,7 @@ import {
   Pencil,
 } from 'lucide-react';
 import { Button } from '../../components/common/Button';
+import { UserAvatar } from '../../components/common/UserAvatar';
 import { PageLayout } from '../../components/layout/PageLayout';
 import { useAttendance } from '../../hooks/useAttendance';
 import { useWorkspace } from '../../hooks/useWorkspace';
@@ -91,6 +92,26 @@ export function DashboardPage() {
       }
     >
       <div className={styles.stack}>
+        {/* Identity Summary */}
+        <section className={styles.identityCard} aria-label="Student profile">
+          <UserAvatar
+            src={workspace.avatarDataUrl}
+            name={ojtProfile?.academic.studentFullName}
+            fallbackName={workspace.name}
+            size={44}
+          />
+          <div className={styles.identityMeta}>
+            <span className={styles.identityName}>
+              {ojtProfile?.academic.studentFullName?.trim() || workspace.name}
+            </span>
+            <span className={styles.kpiSub}>
+              {ojtProfile?.company.internshipRole
+                ? `${ojtProfile.company.internshipRole} · ${ojtProfile.company.companyName}`
+                : workspace.name}
+            </span>
+          </div>
+        </section>
+
         {/* Real Progress KPI Grid */}
         <div className={styles.kpiGrid}>
           <div className={styles.kpiCard}>

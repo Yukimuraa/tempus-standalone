@@ -11,9 +11,11 @@ import {
   User,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { useWorkspace } from '../../hooks/useWorkspace';
 import type { WorkspaceRecord } from '../../types/workspace';
 import { BrandLogo } from '../common/BrandLogo';
 import { ThemeToggle } from '../common/ThemeToggle';
+import { UserAvatar } from '../common/UserAvatar';
 import styles from './TopNavigation.module.css';
 
 interface TopNavigationProps {
@@ -22,18 +24,12 @@ interface TopNavigationProps {
   onToggleSidebar: () => void;
 }
 
-function getInitials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return 'TW';
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
-}
-
 export function TopNavigation({
   workspace,
   sidebarCollapsed,
   onToggleSidebar,
 }: TopNavigationProps) {
+  const { ojtProfile } = useWorkspace();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
 
@@ -60,7 +56,7 @@ export function TopNavigation({
     };
   }, [menuOpen]);
 
-  const initials = getInitials(workspace.name);
+  const studentName = ojtProfile?.academic.studentFullName;
 
   return (
     <header className={styles.header}>
@@ -97,9 +93,12 @@ export function TopNavigation({
           aria-expanded={menuOpen}
           aria-haspopup="menu"
         >
-          <span className={styles.avatar} aria-hidden="true">
-            {initials}
-          </span>
+          <UserAvatar
+            src={workspace.avatarDataUrl}
+            name={studentName}
+            fallbackName={workspace.name}
+            size={26}
+          />
           <span className={styles.workspaceLabel}>{workspace.name}</span>
           <ChevronDown size={15} className={styles.chevron} aria-hidden="true" />
         </button>
