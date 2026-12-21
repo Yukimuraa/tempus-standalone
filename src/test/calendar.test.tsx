@@ -287,8 +287,12 @@ describe('Phase 6A: CalendarPage UI', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
 
-    // Month navigation
+    // Month navigation & responsive Today button (full "Today" + mobile "T" inside same button)
     fireEvent.click(screen.getByRole('button', { name: 'Next month' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Today' }));
+    const todayBtn = screen.getByRole('button', { name: 'Today' });
+    expect(todayBtn).toHaveAttribute('title', 'Today');
+    expect(todayBtn).toHaveTextContent('Today');
+    expect(todayBtn).toHaveTextContent('T');
+    fireEvent.click(todayBtn);
   });
 });

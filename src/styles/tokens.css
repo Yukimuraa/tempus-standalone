@@ -81,34 +81,34 @@ html[data-theme='light'] {
 html[data-theme='dark'] {
   color-scheme: dark;
 
-  /* Surfaces & Backgrounds */
-  --bg-canvas: #0F172A;
-  --bg-surface: #1E293B;
-  --bg-subtle: #162033;
-  --bg-subtle-alt: #273449;
+  /* Surfaces & Backgrounds (Pure Black) */
+  --bg-canvas: #000000;
+  --bg-surface: #111111;
+  --bg-subtle: #161616;
+  --bg-subtle-alt: #1C1C1C;
 
   /* Brand Accent (Emerald) */
   --accent: #10B981;
   --accent-hover: #34D399;
   --accent-text: #34D399;
-  --accent-soft: rgba(16, 185, 129, 0.18);
-  --accent-soft-strong: rgba(16, 185, 129, 0.26);
+  --accent-soft: rgba(16, 185, 129, 0.16);
+  --accent-soft-strong: rgba(16, 185, 129, 0.24);
   --accent-border: rgba(16, 185, 129, 0.34);
 
   /* Text Hierarchy */
-  --text-primary: #F8FAFC;
-  --text-secondary: #94A3B8;
-  --text-muted: #64748B;
+  --text-primary: #FFFFFF;
+  --text-secondary: #A3A3A3;
+  --text-muted: #737373;
 
   /* Borders */
-  --border: #334155;
-  --border-strong: #475569;
-  --border-subtle: #253349;
+  --border: #292929;
+  --border-strong: #3A3A3A;
+  --border-subtle: #1F1F1F;
 
   /* Primary Call to Action */
-  --cta-bg: #F8FAFC;
-  --cta-bg-hover: #E2E8F0;
-  --cta-text: #0F172A;
+  --cta-bg: #FFFFFF;
+  --cta-bg-hover: #E5E5E5;
+  --cta-text: #000000;
 
   /* Semantic Status */
   --warning-bg: rgba(245, 158, 11, 0.14);
@@ -119,15 +119,15 @@ html[data-theme='dark'] {
   --danger-text: #FCA5A5;
 
   /* Frosted Chrome */
-  --nav-glass: rgba(15, 23, 42, 0.9);
-  --pill-glass: rgba(30, 41, 59, 0.94);
-  --backdrop-overlay: rgba(2, 6, 23, 0.65);
+  --nav-glass: rgba(0, 0, 0, 0.88);
+  --pill-glass: rgba(17, 17, 17, 0.94);
+  --backdrop-overlay: rgba(0, 0, 0, 0.78);
 
   /* Shadows */
-  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.28);
-  --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.32);
-  --shadow-md: 0 14px 30px -6px rgba(0, 0, 0, 0.42), 0 0 0 1px rgba(51, 65, 85, 0.5);
-  --shadow-lg: 0 26px 52px -12px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(51, 65, 85, 0.6);
-  --shadow-cta: 0 4px 14px -2px rgba(0, 0, 0, 0.4);
-  --shadow-pill: 0 12px 28px -4px rgba(0, 0, 0, 0.5), 0 4px 10px -2px rgba(0, 0, 0, 0.3);
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.5);
+  --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.6);
+  --shadow-md: 0 14px 30px -6px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(41, 41, 41, 0.7);
+  --shadow-lg: 0 26px 52px -12px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(41, 41, 41, 0.85);
+  --shadow-cta: 0 4px 14px -2px rgba(0, 0, 0, 0.5);
+  --shadow-pill: 0 12px 28px -4px rgba(0, 0, 0, 0.7), 0 4px 10px -2px rgba(0, 0, 0, 0.45);
 }

@@ -31,7 +31,7 @@
           root.classList.toggle('dark', resolved === 'dark');
           var meta = document.querySelector('meta[name="theme-color"]');
           if (meta) {
-            meta.setAttribute('content', resolved === 'dark' ? '#0F172A' : '#142B49');
+            meta.setAttribute('content', resolved === 'dark' ? '#000000' : '#142B49');
           }
         } catch (_err) {
           // Safe fallback to default light theme if storage/matchMedia is restricted

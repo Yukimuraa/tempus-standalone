@@ -26,6 +26,12 @@ import type {
   TempusBackupDttrDocument,
   TempusBackupDttrTemplate,
 } from '../types/dttr';
+import type {
+  JournalEntryRecord,
+  JournalStatus,
+  TempusBackupJournal,
+  TempusBackupJournalEntry,
+} from '../types/journal';
 import {
   DAYS_OF_WEEK,
   type AcademicInfoData,
@@ -608,6 +614,9 @@ export function validateBackupPayload(raw: unknown): TempusBackupPayload {
     if (raw.extensions.calendar !== undefined) {
       extensions.calendar = validateBackupCalendar(raw.extensions.calendar);
     }
+    if (raw.extensions.journal !== undefined) {
+      extensions.journal = validateBackupJournal(raw.extensions.journal);
+    }
   }
 
   return {
@@ -779,6 +788,51 @@ function validateBackupCalendar(raw: unknown): TempusBackupCalendar {
   return { holidays };
 }
 
+function validateBackupJournal(raw: unknown): TempusBackupJournal {
+  if (!isPlainObject(raw)) {
+    throw new BackupValidationError('Backup journal section must be a JSON object.');
+  }
+  const rawList = Array.isArray(raw.entries) ? raw.entries : [];
+  const entries: TempusBackupJournalEntry[] = rawList.map((item) => {
+    if (!isPlainObject(item)) {
+      throw new BackupValidationError('Backup journal entry is invalid.');
+    }
+    if (
+      typeof item.id !== 'string' ||
+      typeof item.date !== 'string' ||
+      typeof item.tasksPerformed !== 'string'
+    ) {
+      throw new BackupValidationError('Backup journal entry is missing required fields.');
+    }
+    const status: JournalStatus =
+      item.status === 'completed' || item.status === 'draft' ? item.status : 'draft';
+    const nowFallback = new Date().toISOString();
+
+    return {
+      id: item.id,
+      date: item.date,
+      tasksPerformed: item.tasksPerformed,
+      learnings: typeof item.learnings === 'string' ? item.learnings : '',
+      challenges: typeof item.challenges === 'string' ? item.challenges : '',
+      dailyReflection: typeof item.dailyReflection === 'string' ? item.dailyReflection : '',
+      additionalNotes: typeof item.additionalNotes === 'string' ? item.additionalNotes : '',
+      status,
+      createdAt: isIsoDateString(item.createdAt) ? item.createdAt : nowFallback,
+      updatedAt: isIsoDateString(item.updatedAt) ? item.updatedAt : nowFallback,
+      completedAt:
+        typeof item.completedAt === 'string' && isIsoDateString(item.completedAt)
+          ? item.completedAt
+          : null,
+      editedAt:
+        typeof item.editedAt === 'string' && isIsoDateString(item.editedAt)
+          ? item.editedAt
+          : null,
+    };
+  });
+
+  return { entries };
+}
+
 export function parseBackupJson(jsonText: string): TempusBackupPayload {
   let parsed: unknown;
   try {
@@ -821,6 +875,7 @@ export async function exportWorkspaceBackup(
       database.dttrTemplates,
       database.dttrDocuments,
       database.calendarHolidays,
+      database.journalEntries,
     ],
     async () => {
       const workspace = await database.workspaces.get(workspaceId);
@@ -838,6 +893,7 @@ export async function exportWorkspaceBackup(
         dttrTemplates,
         dttrDocuments,
         calendarHolidays,
+        journalEntries,
       ] = await Promise.all([
         database.appPreferences.where('workspaceId').equals(workspaceId).first(),
         database.ojtProfiles.where('workspaceId').equals(workspaceId).first(),
@@ -848,6 +904,7 @@ export async function exportWorkspaceBackup(
         database.dttrTemplates.where('workspaceId').equals(workspaceId).toArray(),
         database.dttrDocuments.where('workspaceId').equals(workspaceId).toArray(),
         database.calendarHolidays.where('workspaceId').equals(workspaceId).toArray(),
+        database.journalEntries.where('workspaceId').equals(workspaceId).toArray(),
       ]);
 
       const validPrefs = isValidPreferences(prefs) ? prefs : null;
@@ -941,6 +998,25 @@ export async function exportWorkspaceBackup(
         };
       }
 
+      if (journalEntries.length > 0) {
+        extensions.journal = {
+          entries: journalEntries.map((entry) => ({
+            id: entry.id,
+            date: entry.date,
+            tasksPerformed: entry.tasksPerformed,
+            learnings: entry.learnings,
+            challenges: entry.challenges,
+            dailyReflection: entry.dailyReflection,
+            additionalNotes: entry.additionalNotes,
+            status: entry.status,
+            createdAt: entry.createdAt,
+            updatedAt: entry.updatedAt,
+            completedAt: entry.completedAt,
+            editedAt: entry.editedAt,
+          })),
+        };
+      }
+
       const payload: TempusBackupPayload = {
         app: BACKUP_APP_ID,
         backupFormatVersion: CURRENT_BACKUP_FORMAT_VERSION,
@@ -1030,6 +1106,7 @@ export async function restoreWorkspaceBackup(
       database.dttrTemplates,
       database.dttrDocuments,
       database.calendarHolidays,
+      database.journalEntries,
     ],
     async () => {
       const allWorkspaces = await database.workspaces.toArray();
@@ -1075,6 +1152,7 @@ export async function restoreWorkspaceBackup(
         await database.dttrTemplates.where('workspaceId').equals(sameKeyRecord.id).delete();
         await database.dttrDocuments.where('workspaceId').equals(sameKeyRecord.id).delete();
         await database.calendarHolidays.where('workspaceId').equals(sameKeyRecord.id).delete();
+        await database.journalEntries.where('workspaceId').equals(sameKeyRecord.id).delete();
       }
 
       const restoredWorkspace: WorkspaceRecord = {
@@ -1303,6 +1381,35 @@ export async function restoreWorkspaceBackup(
             updatedAt: h.updatedAt,
           };
           await database.calendarHolidays.put(restoredHoliday);
+        }
+      }
+
+      // Restore daily journal entries if present (backward compatible with older backups)
+      const journalBackup = validated.extensions?.journal;
+      if (journalBackup) {
+        await database.journalEntries.where('workspaceId').equals(targetWorkspaceId).delete();
+        const seenDates = new Set<string>();
+        const seenIds = new Set<string>();
+        for (const entry of journalBackup.entries) {
+          if (seenDates.has(entry.date) || seenIds.has(entry.id)) continue;
+          seenDates.add(entry.date);
+          seenIds.add(entry.id);
+          const restoredEntry: JournalEntryRecord = {
+            id: entry.id,
+            workspaceId: targetWorkspaceId,
+            date: entry.date,
+            tasksPerformed: entry.tasksPerformed,
+            learnings: entry.learnings,
+            challenges: entry.challenges,
+            dailyReflection: entry.dailyReflection,
+            additionalNotes: entry.additionalNotes,
+            status: entry.status,
+            createdAt: entry.createdAt,
+            updatedAt: entry.updatedAt,
+            completedAt: entry.completedAt,
+            editedAt: entry.editedAt,
+          };
+          await database.journalEntries.put(restoredEntry);
         }
       }
 

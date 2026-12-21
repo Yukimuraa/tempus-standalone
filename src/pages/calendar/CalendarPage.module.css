@@ -65,20 +65,39 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
+  gap: 10px;
+  flex-wrap: nowrap;
+  min-width: 0;
 }
 
 .monthTitle {
   font-size: 1.15rem;
   font-weight: 800;
   color: var(--text-primary);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .navGroup {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  flex-shrink: 0;
+}
+
+.todayLabelFull {
+  display: inline;
+}
+
+.todayLabelShort {
+  display: none;
+}
+
+.navIconBtn,
+.todayBtn {
+  flex-shrink: 0;
 }
 
 .layoutGrid {
@@ -225,6 +244,45 @@
   color: #A5B4FC;
 }
 
+.statusJournalCompleted {
+  background-color: rgba(14, 165, 233, 0.12);
+  border: 1px solid rgba(14, 165, 233, 0.3);
+  color: #0369A1;
+}
+
+:global(html[data-theme='dark']) .statusJournalCompleted {
+  color: #7DD3FC;
+}
+
+.statusJournalDraft {
+  background-color: rgba(217, 119, 6, 0.12);
+  border: 1px solid rgba(217, 119, 6, 0.3);
+  color: #B45309;
+}
+
+:global(html[data-theme='dark']) .statusJournalDraft {
+  color: #FCD34D;
+}
+
+.journalMetaRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.journalEditedBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  font-size: 0.64rem;
+  font-weight: 700;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+}
+
 .legendRow {
   display: flex;
   align-items: center;
@@ -321,9 +379,40 @@
   .kpiGrid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+  .calendarCard {
+    padding: 14px 10px;
+  }
+  .monthTitle {
+    font-size: 1rem;
+  }
+  .todayLabelFull {
+    display: none;
+  }
+  .todayLabelShort {
+    display: inline;
+    font-weight: 800;
+    line-height: 1;
+  }
+  .navIconBtn,
+  .todayBtn {
+    width: 32px;
+    height: 32px;
+    min-width: 32px;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .weekdayRow,
+  .daysGrid {
+    gap: 4px;
+  }
   .dayCell {
-    min-height: 58px;
-    padding: 5px;
+    min-height: 54px;
+    padding: 4px;
+  }
+  .dayNum {
+    font-size: 0.78rem;
   }
   .statusPill span {
     display: none;

@@ -108,7 +108,7 @@
 }
 
 :global(html[data-theme='dark']) .canvasScroll {
-  background-color: #0b1220;
+  background-color: #0a0a0a;
 }
 
 .canvas {
@@ -136,7 +136,7 @@
 }
 
 :global(html[data-theme='dark']) .canvasLoading {
-  background-color: rgba(15, 23, 42, 0.72);
+  background-color: rgba(17, 17, 17, 0.8);
 }
 
 .renderError {

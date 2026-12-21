@@ -1,6 +1,7 @@
 import type { TempusBackupAttendance } from './attendance';
 import type { TempusBackupCalendar } from './calendar';
 import type { TempusBackupDttr } from './dttr';
+import type { TempusBackupJournal } from './journal';
 import type { TempusBackupOnboarding } from './onboarding';
 import type { ThemePreference } from './theme';
 
@@ -44,6 +45,7 @@ export interface TempusBackupExtensions {
   attendance?: TempusBackupAttendance;
   dttr?: TempusBackupDttr;
   calendar?: TempusBackupCalendar;
+  journal?: TempusBackupJournal;
   [key: string]: unknown;
 }
 

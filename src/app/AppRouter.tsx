@@ -14,7 +14,7 @@ import { LandingPage } from '../pages/landing/LandingPage';
 import { OnboardingPage } from '../pages/onboarding/OnboardingPage';
 import { CalendarPage } from '../pages/calendar/CalendarPage';
 import { ReportsPage } from '../pages/reports/ReportsPage';
-import { JournalPage } from '../pages/placeholders';
+import { JournalPage } from '../pages/journal/JournalPage';
 import { ProfilePage } from '../pages/profile/ProfilePage';
 import { SettingsPage } from '../pages/settings/SettingsPage';
 import { WorkspaceSetupPage } from '../pages/workspace/WorkspaceSetupPage';

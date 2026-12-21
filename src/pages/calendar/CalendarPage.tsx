@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
+  BookOpen,
   CalendarDays,
   CheckCircle2,
   ChevronLeft,
@@ -33,12 +34,18 @@ import {
   shiftMonth,
 } from '../../services/calendarCalculations';
 import { listCalendarHolidays } from '../../services/calendarService';
+import {
+  getTasksPreview,
+  isJournalEntryEdited,
+} from '../../services/journalCalculations';
+import { listJournalEntries } from '../../services/journalService';
 import { formatHours } from '../../services/scheduleCalculations';
 import type { AttendanceRecord } from '../../types/attendance';
 import {
   HOLIDAY_CATEGORY_LABELS,
   type CalendarHolidayRecord,
 } from '../../types/calendar';
+import type { JournalEntryRecord } from '../../types/journal';
 import styles from './CalendarPage.module.css';
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -55,6 +62,7 @@ export function CalendarPage() {
   const [selectedDate, setSelectedDate] = useState<string | null>(todayIso);
 
   const [holidays, setHolidays] = useState<CalendarHolidayRecord[]>([]);
+  const [journalEntries, setJournalEntries] = useState<JournalEntryRecord[]>([]);
   const [holidayModalOpen, setHolidayModalOpen] = useState(false);
 
   const [editModalOpen, setEditModalOpen] = useState(false);
@@ -70,9 +78,20 @@ export function CalendarPage() {
     }
   }, [workspace]);
 
+  const loadJournals = useCallback(async () => {
+    if (!workspace) return;
+    try {
+      const list = await listJournalEntries(workspace.id);
+      setJournalEntries(list);
+    } catch {
+      setJournalEntries([]);
+    }
+  }, [workspace]);
+
   useEffect(() => {
     void loadHolidays();
-  }, [loadHolidays]);
+    void loadJournals();
+  }, [loadHolidays, loadJournals]);
 
   const gridCells = useMemo(
     () => buildCalendarMonthGrid(viewYear, viewMonth, todayIso),
@@ -97,6 +116,14 @@ export function CalendarPage() {
     }
     return map;
   }, [holidays]);
+
+  const journalByDate = useMemo(() => {
+    const map = new Map<string, JournalEntryRecord>();
+    for (const entry of journalEntries) {
+      if (!map.has(entry.date)) map.set(entry.date, entry);
+    }
+    return map;
+  }, [journalEntries]);
 
   const summary = useMemo(
     () =>
@@ -135,6 +162,7 @@ export function CalendarPage() {
 
   const selectedRecord = selectedDate ? recordsByDate.get(selectedDate) : undefined;
   const selectedHolidays = selectedDate ? holidaysByDate.get(selectedDate) ?? [] : [];
+  const selectedJournal = selectedDate ? journalByDate.get(selectedDate) : undefined;
   const selectedSchedule = selectedDate ? getScheduleForDate(scheduleData, selectedDate) : null;
   const selectedAttendance = evaluateDayAttendance(selectedRecord);
   const selectedSessions = selectedRecord ? getNormalizedSessions(selectedRecord) : null;
@@ -205,17 +233,31 @@ export function CalendarPage() {
                   variant="secondary"
                   size="sm"
                   aria-label="Previous month"
+                  title="Previous month"
+                  className={styles.navIconBtn}
                   onClick={handlePrevMonth}
                 >
                   <ChevronLeft size={15} aria-hidden="true" />
                 </Button>
-                <Button variant="secondary" size="sm" onClick={handleToday}>
-                  Today
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  aria-label="Today"
+                  title="Today"
+                  className={styles.todayBtn}
+                  onClick={handleToday}
+                >
+                  <span className={styles.todayLabelFull}>Today</span>
+                  <span className={styles.todayLabelShort} aria-hidden="true">
+                    T
+                  </span>
                 </Button>
                 <Button
                   variant="secondary"
                   size="sm"
                   aria-label="Next month"
+                  title="Next month"
+                  className={styles.navIconBtn}
                   onClick={handleNextMonth}
                 >
                   <ChevronRight size={15} aria-hidden="true" />
@@ -235,6 +277,7 @@ export function CalendarPage() {
               {gridCells.map((cell) => {
                 const rec = recordsByDate.get(cell.date);
                 const dayHolidays = holidaysByDate.get(cell.date) ?? [];
+                const dayJournal = journalByDate.get(cell.date);
                 const schedInfo = getScheduleForDate(scheduleData, cell.date);
                 const attInfo = evaluateDayAttendance(rec);
                 const status = classifyCalendarDay(schedInfo, attInfo, dayHolidays);
@@ -253,11 +296,17 @@ export function CalendarPage() {
                             ? 'Scheduled'
                             : 'No activity';
 
+                const journalAriaLabel = dayJournal
+                  ? dayJournal.status === 'completed'
+                    ? ', Journal Completed'
+                    : ', Journal Draft'
+                  : '';
+
                 return (
                   <button
                     key={cell.date}
                     type="button"
-                    aria-label={`${cell.date}, ${statusLabel}${dayHolidays.length > 0 && attInfo.hasRecord ? ', Holiday' : ''}`}
+                    aria-label={`${cell.date}, ${statusLabel}${dayHolidays.length > 0 && attInfo.hasRecord ? ', Holiday' : ''}${journalAriaLabel}`}
                     aria-pressed={isSelected}
                     className={[
                       styles.dayCell,
@@ -311,6 +360,18 @@ export function CalendarPage() {
                         <span>Day Off</span>
                       </span>
                     )}
+                    {dayJournal && (
+                      <span
+                        className={`${styles.statusPill} ${
+                          dayJournal.status === 'completed'
+                            ? styles.statusJournalCompleted
+                            : styles.statusJournalDraft
+                        }`}
+                      >
+                        <BookOpen size={10} aria-hidden="true" />
+                        <span>{dayJournal.status === 'completed' ? 'Journal' : 'Draft'}</span>
+                      </span>
+                    )}
                   </button>
                 );
               })}
@@ -336,6 +397,14 @@ export function CalendarPage() {
               <span className={`${styles.statusPill} ${styles.statusDayOff}`}>
                 <CalendarDays size={10} aria-hidden="true" />
                 Day Off
+              </span>
+              <span className={`${styles.statusPill} ${styles.statusJournalCompleted}`}>
+                <BookOpen size={10} aria-hidden="true" />
+                Journal Completed
+              </span>
+              <span className={`${styles.statusPill} ${styles.statusJournalDraft}`}>
+                <BookOpen size={10} aria-hidden="true" />
+                Journal Draft
               </span>
             </div>
           </section>
@@ -446,6 +515,58 @@ export function CalendarPage() {
                   </>
                 ) : (
                   <span className={styles.detailSub}>No attendance logged for this date.</span>
+                )}
+              </div>
+
+              <div className={styles.detailSection}>
+                <span className={styles.detailLabel}>Daily Journal</span>
+                {selectedJournal ? (
+                  <>
+                    <div className={styles.journalMetaRow}>
+                      <span
+                        className={`${styles.statusPill} ${
+                          selectedJournal.status === 'completed'
+                            ? styles.statusJournalCompleted
+                            : styles.statusJournalDraft
+                        }`}
+                      >
+                        <BookOpen size={10} aria-hidden="true" />
+                        <span>
+                          {selectedJournal.status === 'completed' ? 'Completed' : 'Draft'}
+                        </span>
+                      </span>
+                      {isJournalEntryEdited(selectedJournal) && (
+                        <span className={styles.journalEditedBadge}>Edited</span>
+                      )}
+                    </div>
+                    <span className={styles.detailSub}>
+                      {getTasksPreview(selectedJournal.tasksPerformed, 110)}
+                    </span>
+                    <div>
+                      <Button
+                        to={`/app/journal?date=${selectedDate}`}
+                        variant="secondary"
+                        size="sm"
+                      >
+                        <BookOpen size={14} aria-hidden="true" />
+                        <span>View Journal</span>
+                      </Button>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <span className={styles.detailSub}>No journal entry for this date.</span>
+                    <div>
+                      <Button
+                        to={`/app/journal?date=${selectedDate}`}
+                        variant="secondary"
+                        size="sm"
+                      >
+                        <BookOpen size={14} aria-hidden="true" />
+                        <span>Create Journal Entry</span>
+                      </Button>
+                    </div>
+                  </>
                 )}
               </div>
 

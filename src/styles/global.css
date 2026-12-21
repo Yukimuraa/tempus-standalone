@@ -12,6 +12,7 @@ html {
   scroll-behavior: smooth;
   -webkit-text-size-adjust: 100%;
   background-color: var(--bg-canvas);
+  overflow-x: clip;
 }
 
 body {
@@ -32,6 +33,7 @@ body {
   min-height: 100vh;
   min-height: 100dvh;
   background-color: var(--bg-canvas);
+  overflow-x: clip;
 }
 
 @media (display-mode: standalone) {
@@ -58,6 +60,11 @@ input,
 select,
 textarea {
   font-family: inherit;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--text-muted);
 }
 
 button:focus-visible,
