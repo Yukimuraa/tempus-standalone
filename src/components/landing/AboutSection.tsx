@@ -20,21 +20,43 @@ const PRINCIPLES = [
 ];
 
 export function AboutSection() {
+  const currentYear = new Date().getFullYear();
+
   return (
     <section id="about" className={styles.section}>
       <div className="tempus-container">
         <div className={`${styles.card} tempus-reveal`}>
           <div className={styles.left}>
-            <span className="tempus-section-eyebrow">About Tempus Standalone</span>
+            <span className="tempus-section-eyebrow">About Tempus</span>
             <h2 className="tempus-section-title">Private, Local-First OJT Tracking</h2>
             <p className="tempus-lead-text">
-              Tempus Standalone Offline-First Edition is built specifically for students who want a
-              clean, reliable way to keep track of their internship hours without signing up for an
-              online account.
+              Tempus is designed to help students manage their on-the-job training experience
+              through organized attendance tracking, daily journals, and progress monitoring.
             </p>
             <p className="tempus-lead-text">
               Because records live strictly inside your browser on this device, Tempus does not
               automatically sync across devices or store your logs on an external cloud server.
+            </p>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 12, marginTop: 8, paddingTop: 14, borderTop: '1px solid var(--border-subtle)', fontSize: '0.84rem' }}>
+              <div>
+                <div style={{ fontSize: '0.7rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--text-muted)' }}>
+                  Publisher
+                </div>
+                <div style={{ fontWeight: 700, color: 'var(--text-primary)', marginTop: 2 }}>
+                  JOEMARIE DAMASING
+                </div>
+              </div>
+              <div>
+                <div style={{ fontSize: '0.7rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--text-muted)' }}>
+                  Developer / Maintainer
+                </div>
+                <div style={{ fontWeight: 700, color: 'var(--text-primary)', marginTop: 2 }}>
+                  Joemarie Damasing
+                </div>
+              </div>
+            </div>
+            <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: 4 }}>
+              &copy; {currentYear} JOEMARIE DAMASING. All rights reserved.
             </p>
           </div>
 

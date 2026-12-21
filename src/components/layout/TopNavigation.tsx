@@ -16,6 +16,7 @@ import type { WorkspaceRecord } from '../../types/workspace';
 import { BrandLogo } from '../common/BrandLogo';
 import { ThemeToggle } from '../common/ThemeToggle';
 import { UserAvatar } from '../common/UserAvatar';
+import { NotificationBell } from './NotificationBell';
 import styles from './TopNavigation.module.css';
 
 interface TopNavigationProps {
@@ -83,6 +84,7 @@ export function TopNavigation({
       </div>
 
       <div className={styles.right} ref={menuRef}>
+        <NotificationBell />
         <ThemeToggle variant="compact" />
 
         <button

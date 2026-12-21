@@ -32,6 +32,14 @@ import type {
   TempusBackupJournal,
   TempusBackupJournalEntry,
 } from '../types/journal';
+import type {
+  NotificationRecord,
+  ReminderSettingsRecord,
+  ReminderType,
+  TempusBackupNotification,
+  TempusBackupReminderSettings,
+  TempusBackupReminders,
+} from '../types/reminders';
 import {
   DAYS_OF_WEEK,
   type AcademicInfoData,
@@ -626,6 +634,9 @@ export function validateBackupPayload(raw: unknown): TempusBackupPayload {
     if (raw.extensions.journal !== undefined) {
       extensions.journal = validateBackupJournal(raw.extensions.journal);
     }
+    if (raw.extensions.reminders !== undefined) {
+      extensions.reminders = validateBackupReminders(raw.extensions.reminders);
+    }
   }
 
   return {
@@ -843,6 +854,78 @@ function validateBackupJournal(raw: unknown): TempusBackupJournal {
   return { entries };
 }
 
+function validateBackupReminders(raw: unknown): TempusBackupReminders {
+  if (!isPlainObject(raw)) {
+    throw new BackupValidationError('Backup reminders section must be a JSON object.');
+  }
+  const nowFallback = new Date().toISOString();
+  const validTypes: ReminderType[] = ['time_in', 'time_out', 'daily_journal', 'ojt_progress'];
+
+  let settings: TempusBackupReminderSettings | null = null;
+  if (raw.settings !== null && raw.settings !== undefined) {
+    if (!isPlainObject(raw.settings)) {
+      throw new BackupValidationError('Backup reminder settings must be an object or null.');
+    }
+    const s = raw.settings;
+    settings = {
+      enabled: typeof s.enabled === 'boolean' ? s.enabled : true,
+      timeInEnabled: typeof s.timeInEnabled === 'boolean' ? s.timeInEnabled : true,
+      timeInMinutesBefore:
+        typeof s.timeInMinutesBefore === 'number' && Number.isFinite(s.timeInMinutesBefore)
+          ? Math.max(0, Math.min(120, s.timeInMinutesBefore))
+          : 15,
+      timeOutEnabled: typeof s.timeOutEnabled === 'boolean' ? s.timeOutEnabled : true,
+      timeOutMinutesOffset:
+        typeof s.timeOutMinutesOffset === 'number' && Number.isFinite(s.timeOutMinutesOffset)
+          ? s.timeOutMinutesOffset
+          : 0,
+      dailyJournalEnabled:
+        typeof s.dailyJournalEnabled === 'boolean' ? s.dailyJournalEnabled : true,
+      dailyJournalTime: typeof s.dailyJournalTime === 'string' ? s.dailyJournalTime : '18:00',
+      ojtProgressEnabled: typeof s.ojtProgressEnabled === 'boolean' ? s.ojtProgressEnabled : true,
+      ojtProgressDayOfWeek:
+        typeof s.ojtProgressDayOfWeek === 'number' &&
+        s.ojtProgressDayOfWeek >= 0 &&
+        s.ojtProgressDayOfWeek <= 6
+          ? Math.floor(s.ojtProgressDayOfWeek)
+          : 0,
+      ojtProgressTime: typeof s.ojtProgressTime === 'string' ? s.ojtProgressTime : '18:00',
+      createdAt: isIsoDateString(s.createdAt) ? s.createdAt : nowFallback,
+      updatedAt: isIsoDateString(s.updatedAt) ? s.updatedAt : nowFallback,
+    };
+  }
+
+  const rawNotifs = Array.isArray(raw.notifications) ? raw.notifications : [];
+  const notifications: TempusBackupNotification[] = rawNotifs.map((item) => {
+    if (!isPlainObject(item)) {
+      throw new BackupValidationError('Backup notification record is invalid.');
+    }
+    if (
+      typeof item.id !== 'string' ||
+      typeof item.dedupeKey !== 'string' ||
+      typeof item.title !== 'string' ||
+      !validTypes.includes(item.type as ReminderType)
+    ) {
+      throw new BackupValidationError('Backup notification is missing required fields.');
+    }
+    return {
+      id: item.id,
+      type: item.type as ReminderType,
+      dedupeKey: item.dedupeKey,
+      title: item.title,
+      description: typeof item.description === 'string' ? item.description : '',
+      route: typeof item.route === 'string' ? item.route : '/app/dashboard',
+      scheduledFor: isIsoDateString(item.scheduledFor) ? item.scheduledFor : nowFallback,
+      isRead: typeof item.isRead === 'boolean' ? item.isRead : false,
+      readAt:
+        typeof item.readAt === 'string' && isIsoDateString(item.readAt) ? item.readAt : null,
+      createdAt: isIsoDateString(item.createdAt) ? item.createdAt : nowFallback,
+    };
+  });
+
+  return { settings, notifications };
+}
+
 export function parseBackupJson(jsonText: string): TempusBackupPayload {
   let parsed: unknown;
   try {
@@ -886,6 +969,8 @@ export async function exportWorkspaceBackup(
       database.dttrDocuments,
       database.calendarHolidays,
       database.journalEntries,
+      database.reminderSettings,
+      database.notifications,
     ],
     async () => {
       const workspace = await database.workspaces.get(workspaceId);
@@ -1027,6 +1112,47 @@ export async function exportWorkspaceBackup(
         };
       }
 
+      const reminderSetting = await database.reminderSettings
+        .where('workspaceId')
+        .equals(workspaceId)
+        .first();
+      const notificationsList = await database.notifications
+        .where('workspaceId')
+        .equals(workspaceId)
+        .toArray();
+      if (reminderSetting || notificationsList.length > 0) {
+        extensions.reminders = {
+          settings: reminderSetting
+            ? {
+                enabled: reminderSetting.enabled,
+                timeInEnabled: reminderSetting.timeInEnabled,
+                timeInMinutesBefore: reminderSetting.timeInMinutesBefore,
+                timeOutEnabled: reminderSetting.timeOutEnabled,
+                timeOutMinutesOffset: reminderSetting.timeOutMinutesOffset,
+                dailyJournalEnabled: reminderSetting.dailyJournalEnabled,
+                dailyJournalTime: reminderSetting.dailyJournalTime,
+                ojtProgressEnabled: reminderSetting.ojtProgressEnabled,
+                ojtProgressDayOfWeek: reminderSetting.ojtProgressDayOfWeek,
+                ojtProgressTime: reminderSetting.ojtProgressTime,
+                createdAt: reminderSetting.createdAt,
+                updatedAt: reminderSetting.updatedAt,
+              }
+            : null,
+          notifications: notificationsList.map((n) => ({
+            id: n.id,
+            type: n.type,
+            dedupeKey: n.dedupeKey,
+            title: n.title,
+            description: n.description,
+            route: n.route,
+            scheduledFor: n.scheduledFor,
+            isRead: n.isRead,
+            readAt: n.readAt,
+            createdAt: n.createdAt,
+          })),
+        };
+      }
+
       const payload: TempusBackupPayload = {
         app: BACKUP_APP_ID,
         backupFormatVersion: CURRENT_BACKUP_FORMAT_VERSION,
@@ -1120,6 +1246,8 @@ export async function restoreWorkspaceBackup(
       database.dttrDocuments,
       database.calendarHolidays,
       database.journalEntries,
+      database.reminderSettings,
+      database.notifications,
     ],
     async () => {
       const allWorkspaces = await database.workspaces.toArray();
@@ -1166,6 +1294,8 @@ export async function restoreWorkspaceBackup(
         await database.dttrDocuments.where('workspaceId').equals(sameKeyRecord.id).delete();
         await database.calendarHolidays.where('workspaceId').equals(sameKeyRecord.id).delete();
         await database.journalEntries.where('workspaceId').equals(sameKeyRecord.id).delete();
+        await database.reminderSettings.where('workspaceId').equals(sameKeyRecord.id).delete();
+        await database.notifications.where('workspaceId').equals(sameKeyRecord.id).delete();
       }
 
       const restoredWorkspace: WorkspaceRecord = {
@@ -1426,6 +1556,56 @@ export async function restoreWorkspaceBackup(
             editedAt: entry.editedAt,
           };
           await database.journalEntries.put(restoredEntry);
+        }
+      }
+
+      // Restore reminders & notification history if present (backward compatible with older backups)
+      const remindersBackup = validated.extensions?.reminders;
+      if (remindersBackup) {
+        await database.reminderSettings.where('workspaceId').equals(targetWorkspaceId).delete();
+        await database.notifications.where('workspaceId').equals(targetWorkspaceId).delete();
+
+        if (remindersBackup.settings) {
+          const s = remindersBackup.settings;
+          const restoredSettings: ReminderSettingsRecord = {
+            id: generateWorkspaceId(),
+            workspaceId: targetWorkspaceId,
+            enabled: s.enabled,
+            timeInEnabled: s.timeInEnabled,
+            timeInMinutesBefore: s.timeInMinutesBefore,
+            timeOutEnabled: s.timeOutEnabled,
+            timeOutMinutesOffset: s.timeOutMinutesOffset,
+            dailyJournalEnabled: s.dailyJournalEnabled,
+            dailyJournalTime: s.dailyJournalTime,
+            ojtProgressEnabled: s.ojtProgressEnabled,
+            ojtProgressDayOfWeek: s.ojtProgressDayOfWeek,
+            ojtProgressTime: s.ojtProgressTime,
+            createdAt: s.createdAt,
+            updatedAt: s.updatedAt,
+          };
+          await database.reminderSettings.put(restoredSettings);
+        }
+
+        const seenKeys = new Set<string>();
+        const seenNotifIds = new Set<string>();
+        for (const n of remindersBackup.notifications) {
+          if (seenKeys.has(n.dedupeKey) || seenNotifIds.has(n.id)) continue;
+          seenKeys.add(n.dedupeKey);
+          seenNotifIds.add(n.id);
+          const restoredNotif: NotificationRecord = {
+            id: n.id,
+            workspaceId: targetWorkspaceId,
+            type: n.type,
+            dedupeKey: n.dedupeKey,
+            title: n.title,
+            description: n.description,
+            route: n.route,
+            scheduledFor: n.scheduledFor,
+            isRead: n.isRead,
+            readAt: n.readAt,
+            createdAt: n.createdAt,
+          };
+          await database.notifications.put(restoredNotif);
         }
       }
 

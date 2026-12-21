@@ -5,11 +5,11 @@ import { useWorkspace } from '../hooks/useWorkspace';
 import { AttendancePage } from '../pages/attendance/AttendancePage';
 import { DashboardPage } from '../pages/dashboard/DashboardPage';
 import {
-  AboutPage,
   HelpSupportPage,
   PrivacyPolicyPage,
   TermsOfServicePage,
 } from '../pages/landing/InfoPages';
+import { AboutTempusPage, FeedbackPage, SupportPage } from '../pages/landing/PublicPages';
 import { LandingPage } from '../pages/landing/LandingPage';
 import { OnboardingPage } from '../pages/onboarding/OnboardingPage';
 import { CalendarPage } from '../pages/calendar/CalendarPage';
@@ -74,7 +74,9 @@ export function AppRoutes() {
       <Route path="/landing" element={<LandingPage />} />
       <Route path="/setup" element={<WorkspaceSetupPage />} />
       <Route path="/onboarding" element={<OnboardingRoute />} />
-      <Route path="/about" element={<AboutPage />} />
+      <Route path="/feedback" element={<FeedbackPage />} />
+      <Route path="/about" element={<AboutTempusPage />} />
+      <Route path="/support" element={<SupportPage />} />
       <Route path="/privacy" element={<PrivacyPolicyPage />} />
       <Route path="/terms" element={<TermsOfServicePage />} />
       <Route path="/help" element={<HelpSupportPage />} />

@@ -13,6 +13,7 @@ import { IosSwitch } from '../../components/attendance/IosSwitch';
 import { Button } from '../../components/common/Button';
 import { ThemeToggle } from '../../components/common/ThemeToggle';
 import { PageLayout } from '../../components/layout/PageLayout';
+import { RemindersSettingsSection } from '../../components/settings/RemindersSettingsSection';
 import { RestoreBackupModal } from '../../components/workspace/RestoreBackupModal';
 import { useWorkspace } from '../../hooks/useWorkspace';
 import { downloadBackupFile, exportWorkspaceBackup } from '../../services/backupService';
@@ -332,6 +333,9 @@ export function SettingsPage() {
             />
           </div>
         </section>
+
+        {/* Reminders & Notifications Section */}
+        <RemindersSettingsSection />
 
         {/* Backup & Restore Section */}
         <section className={styles.card} aria-labelledby="backup-settings-heading">

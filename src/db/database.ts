@@ -13,11 +13,12 @@ import type {
   OnboardingStateRecord,
   WorkingScheduleRecord,
 } from '../types/onboarding';
+import type { NotificationRecord, ReminderSettingsRecord } from '../types/reminders';
 import type { ThemePreference } from '../types/theme';
 import type { AppPreferencesRecord, WorkspaceRecord } from '../types/workspace';
 
 export const DATABASE_NAME = 'TempusStandaloneDB';
-export const DATABASE_VERSION = 11;
+export const DATABASE_VERSION = 12;
 export const CURRENT_WORKSPACE_SCHEMA_VERSION = 3;
 
 interface LegacyV1WorkspaceRecord {
@@ -56,6 +57,8 @@ export class TempusDatabase extends Dexie {
   dttrDocuments!: EntityTable<DttrDocumentRecord, 'id'>;
   calendarHolidays!: EntityTable<CalendarHolidayRecord, 'id'>;
   journalEntries!: EntityTable<JournalEntryRecord, 'id'>;
+  reminderSettings!: EntityTable<ReminderSettingsRecord, 'id'>;
+  notifications!: EntityTable<NotificationRecord, 'id'>;
 
   constructor(databaseName: string = DATABASE_NAME) {
     super(databaseName);
@@ -287,6 +290,21 @@ export class TempusDatabase extends Dexie {
     });
 
     // Phase 6B: Add daily journal entries store with unique [workspaceId+date] compound index
+    this.version(11).stores({
+      workspaces: 'id, &workspaceKey, updatedAt, createdAt',
+      appPreferences: 'id, &workspaceId, updatedAt',
+      ojtProfiles: 'id, &workspaceId, updatedAt',
+      workingSchedules: 'id, &workspaceId, updatedAt',
+      onboardingStates: 'id, &workspaceId, updatedAt',
+      attendanceRecords: 'id, workspaceId, &[workspaceId+date], date, status, updatedAt',
+      attendanceAuditLogs: 'id, workspaceId, attendanceId, changedAt',
+      dttrTemplates: 'id, workspaceId, updatedAt, createdAt',
+      dttrDocuments: 'id, workspaceId, templateId, createdAt',
+      calendarHolidays: 'id, workspaceId, date, category, updatedAt',
+      journalEntries: 'id, workspaceId, &[workspaceId+date], date, status, updatedAt',
+    });
+
+    // Phase 8: Add workspace-scoped reminder settings and notification history
     this.version(DATABASE_VERSION).stores({
       workspaces: 'id, &workspaceKey, updatedAt, createdAt',
       appPreferences: 'id, &workspaceId, updatedAt',
@@ -299,6 +317,8 @@ export class TempusDatabase extends Dexie {
       dttrDocuments: 'id, workspaceId, templateId, createdAt',
       calendarHolidays: 'id, workspaceId, date, category, updatedAt',
       journalEntries: 'id, workspaceId, &[workspaceId+date], date, status, updatedAt',
+      reminderSettings: 'id, &workspaceId, updatedAt',
+      notifications: 'id, workspaceId, &[workspaceId+dedupeKey], scheduledFor, createdAt',
     });
   }
 }

@@ -8,7 +8,7 @@ import styles from './LandingNav.module.css';
 const NAV_ITEMS = [
   { id: 'features', label: 'Features', href: '#features' },
   { id: 'how-it-works', label: 'How It Works', href: '#how-it-works' },
-  { id: 'about', label: 'About', href: '#about' },
+  { id: 'mobile-showcase', label: 'Mobile Preview', href: '#mobile-showcase' },
 ];
 
 export function LandingNav() {

@@ -1,11 +1,10 @@
 import { useEffect } from 'react';
-import { AboutSection } from '../../components/landing/AboutSection';
-import { CTASection } from '../../components/landing/CTASection';
 import { FeaturesSection } from '../../components/landing/FeaturesSection';
 import { FooterSection } from '../../components/landing/FooterSection';
 import { HeroSection } from '../../components/landing/HeroSection';
 import { HowItWorksSection } from '../../components/landing/HowItWorksSection';
 import { LandingNav } from '../../components/landing/LandingNav';
+import { MobileShowcaseSection } from '../../components/landing/MobileShowcaseSection';
 
 export function LandingPage() {
   useEffect(() => {
@@ -42,8 +41,7 @@ export function LandingPage() {
         <HeroSection />
         <FeaturesSection />
         <HowItWorksSection />
-        <AboutSection />
-        <CTASection />
+        <MobileShowcaseSection />
       </main>
       <FooterSection />
     </div>

@@ -139,24 +139,86 @@ export function TermsOfServicePage() {
 
 export function HelpSupportPage() {
   return (
-    <InfoPageLayout
-      eyebrow="Support"
-      title="Help & Support"
-      intro="Quick guidance for navigating Tempus Standalone Offline-First Edition during Phase 1."
-      sections={[
-        {
-          heading: 'Opening Your Workspace',
-          body: 'Click "Open Tempus Workspace" from the landing page to visit the setup screen. If a valid local workspace already exists in IndexedDB on this browser, Tempus routes you directly to the workspace shell.',
-        },
-        {
-          heading: 'Switching Themes',
-          body: 'Use the theme icon in the top navigation bar or visit Settings inside the workspace shell to switch between Light, Dark, and System themes.',
-        },
-        {
-          heading: 'Installing as an App (PWA)',
-          body: 'On supported desktop and mobile browsers, use your browser’s "Install app" or "Add to Home Screen" option to launch Tempus in standalone mode.',
-        },
-      ]}
-    />
+    <div className={styles.page}>
+      <header className={styles.header}>
+        <div className="tempus-container">
+          <div className={styles.headerInner}>
+            <Link to="/landing" className={styles.brand}>
+              <BrandLogo size={32} alt="Tempus Logo" />
+              <span>Tempus</span>
+            </Link>
+            <div className={styles.headerActions}>
+              <ThemeToggle variant="compact" />
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <main className={styles.main}>
+        <div className="tempus-container">
+          <article className={styles.article}>
+            <Link to="/landing" className={styles.backLink}>
+              <ArrowLeft size={16} aria-hidden="true" />
+              <span>Back to Home</span>
+            </Link>
+            <div>
+              <span className="tempus-section-eyebrow">Support</span>
+              <h1 className={styles.title} style={{ marginTop: 6 }}>
+                Help &amp; Support
+              </h1>
+            </div>
+            <p className={styles.intro}>
+              Quick guidance for navigating Tempus Standalone Offline-First Edition.
+            </p>
+            <div className={styles.sectionList}>
+              <section className={styles.sectionItem}>
+                <h2 className={styles.sectionHeading}>Opening Your Workspace</h2>
+                <p className={styles.sectionBody}>
+                  Click &quot;Open Tempus Workspace&quot; from the landing page to visit the setup
+                  screen. If a valid local workspace already exists in IndexedDB on this browser,
+                  Tempus routes you directly to the workspace shell.
+                </p>
+              </section>
+              <section className={styles.sectionItem}>
+                <h2 className={styles.sectionHeading}>Switching Themes</h2>
+                <p className={styles.sectionBody}>
+                  Use the theme icon in the top navigation bar or visit Settings inside the
+                  workspace shell to switch between Light, Dark, and System themes.
+                </p>
+              </section>
+              <section className={styles.sectionItem}>
+                <h2 className={styles.sectionHeading}>Installing as an App (PWA)</h2>
+                <p className={styles.sectionBody}>
+                  On supported desktop and mobile browsers, use your browser&apos;s &quot;Install
+                  app&quot; or &quot;Add to Home Screen&quot; option to launch Tempus in standalone
+                  mode.
+                </p>
+              </section>
+              <section className={styles.sectionItem}>
+                <h2 className={styles.sectionHeading}>Need Further Assistance?</h2>
+                <p className={styles.sectionBody}>
+                  For technical issues, institutional setup inquiries, or account questions, contact
+                  our support desk:
+                </p>
+                <p className={styles.sectionBody} style={{ marginTop: 8 }}>
+                  Email:{' '}
+                  <a
+                    href="mailto:dayonmakima@gmail.com"
+                    style={{ color: 'var(--accent-text)', fontWeight: 700 }}
+                  >
+                    dayonmakima@gmail.com
+                  </a>
+                </p>
+                <p className={styles.sectionBody} style={{ marginTop: 8 }}>
+                  <strong>Developer / Maintainer:</strong> Joemarie Damasing
+                </p>
+              </section>
+            </div>
+          </article>
+        </div>
+      </main>
+
+      <FooterSection />
+    </div>
   );
 }

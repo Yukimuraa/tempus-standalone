@@ -66,7 +66,10 @@ export function FooterSection() {
 
           <div className={styles.column}>
             <h3 className={styles.colHeading}>Support</h3>
-            <Link to="/help" className={styles.link}>
+            <Link to="/feedback" className={styles.link}>
+              Feedback &amp; Ratings
+            </Link>
+            <Link to="/support" className={styles.link}>
               Help &amp; Support
             </Link>
             <Link to="/setup" className={styles.link}>
@@ -87,8 +90,8 @@ export function FooterSection() {
 
         <div className={styles.bottom}>
           <div className={styles.metaLeft}>
-            <span>&copy; {CURRENT_YEAR} Tempus Standalone Edition.</span>
-            <span className={styles.versionPill}>Phase 1 · v0.1.0</span>
+            <span>&copy; {CURRENT_YEAR} JOEMARIE DAMASING. All rights reserved.</span>
+            <span className={styles.versionPill}>Tempus Standalone · v0.2.0</span>
           </div>
           <div className={styles.statusBadge}>
             <span className={styles.statusDot} aria-hidden="true" />

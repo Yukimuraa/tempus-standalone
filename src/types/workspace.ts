@@ -3,6 +3,7 @@ import type { TempusBackupCalendar } from './calendar';
 import type { TempusBackupDttr } from './dttr';
 import type { TempusBackupJournal } from './journal';
 import type { TempusBackupOnboarding } from './onboarding';
+import type { TempusBackupReminders } from './reminders';
 import type { ThemePreference } from './theme';
 
 export interface WorkspaceRecord {
@@ -48,6 +49,7 @@ export interface TempusBackupExtensions {
   dttr?: TempusBackupDttr;
   calendar?: TempusBackupCalendar;
   journal?: TempusBackupJournal;
+  reminders?: TempusBackupReminders;
   [key: string]: unknown;
 }
 

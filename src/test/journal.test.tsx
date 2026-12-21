@@ -71,7 +71,7 @@ describe('Phase 6B: Journal Service, Database v11 & Workspace Isolation', () => 
   });
 
   it('uses Dexie version 11 with a journalEntries table enforcing [workspaceId+date]', async () => {
-    expect(DATABASE_VERSION).toBe(11);
+    expect(DATABASE_VERSION).toBeGreaterThanOrEqual(11);
     const { workspace } = await createWorkspace({ name: 'Journal DB WS' }, db);
 
     const first = await saveJournalDraft(
