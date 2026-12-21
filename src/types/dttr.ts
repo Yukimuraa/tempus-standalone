@@ -57,6 +57,8 @@ export interface DttrFieldMapping {
   attendanceRowIndex?: number;
 }
 
+export type DttrRecognitionStatus = 'recognized' | 'partial' | 'unrecognized' | 'manual';
+
 export interface DttrTemplateRecord {
   id: string;
   workspaceId: string;
@@ -68,6 +70,11 @@ export interface DttrTemplateRecord {
   hasFormFields: boolean;
   formFieldNames: string[];
   mappings: DttrFieldMapping[];
+  isDefault?: boolean;
+  recognitionStatus?: DttrRecognitionStatus;
+  recognitionWarnings?: string[];
+  recognizedFields?: string[];
+  lastRecognizedAt?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -99,6 +106,11 @@ export interface TempusBackupDttrTemplate {
   hasFormFields: boolean;
   formFieldNames: string[];
   mappings: DttrFieldMapping[];
+  isDefault?: boolean;
+  recognitionStatus?: DttrRecognitionStatus;
+  recognitionWarnings?: string[];
+  recognizedFields?: string[];
+  lastRecognizedAt?: string;
   createdAt: string;
   updatedAt: string;
 }

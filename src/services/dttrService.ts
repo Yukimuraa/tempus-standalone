@@ -2,6 +2,7 @@ import { db, type TempusDatabase } from '../db/database';
 import type {
   DttrDocumentRecord,
   DttrFieldMapping,
+  DttrRecognitionStatus,
   DttrTemplateRecord,
 } from '../types/dttr';
 import {
@@ -10,12 +11,29 @@ import {
 } from './dttrPdfService';
 import { generateWorkspaceId } from './workspaceKey';
 
+function formatStorageError(err: unknown, fallback: string): Error {
+  if (err instanceof Error) {
+    if (err.name === 'QuotaExceededError' || /quota/i.test(err.message)) {
+      return new Error(
+        'Browser storage is full. Delete unused templates or generated documents and try again.',
+      );
+    }
+    return err;
+  }
+  return new Error(fallback);
+}
+
 export async function listDttrTemplates(
   workspaceId: string,
   database: TempusDatabase = db,
 ): Promise<DttrTemplateRecord[]> {
   const all = await database.dttrTemplates.where('workspaceId').equals(workspaceId).toArray();
-  return all.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  return all.sort((a, b) => {
+    if (Boolean(a.isDefault) !== Boolean(b.isDefault)) {
+      return a.isDefault ? -1 : 1;
+    }
+    return b.updatedAt.localeCompare(a.updatedAt);
+  });
 }
 
 export async function getDttrTemplate(
@@ -63,8 +81,12 @@ export async function uploadDttrTemplate(
     updatedAt: now,
   };
 
-  await database.dttrTemplates.put(record);
-  return record;
+  try {
+    await database.dttrTemplates.put(record);
+    return record;
+  } catch (err) {
+    throw formatStorageError(err, 'Failed to save PDF template to local storage.');
+  }
 }
 
 export async function renameDttrTemplate(
@@ -118,6 +140,10 @@ export async function replaceDttrTemplateFile(
       hasFormFields: inspection.hasFormFields,
       formFieldNames: inspection.formFieldNames,
       mappings: clampedMappings,
+      recognitionStatus: undefined,
+      recognizedFields: undefined,
+      recognitionWarnings: undefined,
+      lastRecognizedAt: undefined,
       updatedAt: new Date().toISOString(),
     };
     await database.dttrTemplates.put(updated);
@@ -165,6 +191,87 @@ export async function deleteDttrTemplate(
       throw new Error('Template not found in this workspace.');
     }
     await database.dttrTemplates.delete(templateId);
+  });
+}
+
+/**
+ * Sets the workspace's default DTTR template.
+ * Pass `null` to set the built-in System DTTR Template as default.
+ * Only one template per workspace can be marked `isDefault: true`.
+ */
+export async function setDefaultDttrTemplate(
+  workspaceId: string,
+  templateId: string | null,
+  database: TempusDatabase = db,
+): Promise<void> {
+  await database.transaction('rw', database.dttrTemplates, async () => {
+    const existing = await database.dttrTemplates
+      .where('workspaceId')
+      .equals(workspaceId)
+      .toArray();
+
+    if (templateId !== null && !existing.some((t) => t.id === templateId)) {
+      throw new Error('Template not found in this workspace.');
+    }
+
+    const now = new Date().toISOString();
+    for (const tpl of existing) {
+      const shouldBeDefault = templateId !== null && tpl.id === templateId;
+      if (Boolean(tpl.isDefault) !== shouldBeDefault) {
+        await database.dttrTemplates.put({
+          ...tpl,
+          isDefault: shouldBeDefault,
+          updatedAt: now,
+        });
+      }
+    }
+  });
+}
+
+/**
+ * Returns the workspace's default uploaded template ID, or `null` when
+ * the built-in System DTTR Template is the default (including after deleting a previous default).
+ */
+export async function getDefaultDttrTemplateId(
+  workspaceId: string,
+  database: TempusDatabase = db,
+): Promise<string | null> {
+  const existing = await database.dttrTemplates
+    .where('workspaceId')
+    .equals(workspaceId)
+    .toArray();
+  return existing.find((t) => t.isDefault === true)?.id ?? null;
+}
+
+/**
+ * Persists recognition status, recognized fields, and warnings alongside the saved template.
+ */
+export async function updateDttrTemplateRecognition(
+  workspaceId: string,
+  templateId: string,
+  metadata: {
+    recognitionStatus: DttrRecognitionStatus;
+    recognizedFields: string[];
+    recognitionWarnings: string[];
+  },
+  database: TempusDatabase = db,
+): Promise<DttrTemplateRecord> {
+  return database.transaction('rw', database.dttrTemplates, async () => {
+    const existing = await database.dttrTemplates.get(templateId);
+    if (!existing || existing.workspaceId !== workspaceId) {
+      throw new Error('Template not found in this workspace.');
+    }
+    const now = new Date().toISOString();
+    const updated: DttrTemplateRecord = {
+      ...existing,
+      recognitionStatus: metadata.recognitionStatus,
+      recognizedFields: metadata.recognizedFields,
+      recognitionWarnings: metadata.recognitionWarnings,
+      lastRecognizedAt: now,
+      updatedAt: now,
+    };
+    await database.dttrTemplates.put(updated);
+    return updated;
   });
 }
 

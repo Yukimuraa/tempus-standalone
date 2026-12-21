@@ -41,8 +41,8 @@ export function MobileBottomNav({ onAddRecord }: MobileBottomNavProps) {
 
       <NavLink
         to="/app/reports"
-        aria-label="Reports & DTTR"
-        title="Reports & DTTR"
+        aria-label="Reports"
+        title="Reports"
         className={({ isActive }) => `${styles.item} ${isActive ? styles.itemActive : ''}`}
       >
         <FileText size={22} aria-hidden="true" />

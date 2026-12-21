@@ -12,8 +12,9 @@ import {
 } from '../pages/landing/InfoPages';
 import { LandingPage } from '../pages/landing/LandingPage';
 import { OnboardingPage } from '../pages/onboarding/OnboardingPage';
-import { DttrPage } from '../pages/dttr/DttrPage';
-import { CalendarPage, JournalPage } from '../pages/placeholders';
+import { CalendarPage } from '../pages/calendar/CalendarPage';
+import { ReportsPage } from '../pages/reports/ReportsPage';
+import { JournalPage } from '../pages/placeholders';
 import { ProfilePage } from '../pages/profile/ProfilePage';
 import { SettingsPage } from '../pages/settings/SettingsPage';
 import { WorkspaceSetupPage } from '../pages/workspace/WorkspaceSetupPage';
@@ -82,7 +83,7 @@ export function AppRoutes() {
         <Route index element={<Navigate to="dashboard" replace />} />
         <Route path="dashboard" element={<DashboardPage />} />
         <Route path="time-logs" element={<AttendancePage />} />
-        <Route path="reports" element={<DttrPage />} />
+        <Route path="reports" element={<ReportsPage />} />
         <Route path="calendar" element={<CalendarPage />} />
         <Route path="journal" element={<JournalPage />} />
         <Route path="profile" element={<ProfilePage />} />

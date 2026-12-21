@@ -146,6 +146,14 @@ function normalizeLabel(text: string): string {
 }
 
 /**
+ * Strips AM/PM suffix for compact uploaded DTTR display without altering stored timestamps.
+ * Examples: "8:00 AM" -> "8:00", "12:00 PM" -> "12:00", "1:00 PM" -> "1:00", "5:00 PM" -> "5:00".
+ */
+export function stripMeridiem(timeText: string): string {
+  return timeText.replace(/\s*\b(AM|PM)\b/gi, '').trim();
+}
+
+/**
  * Analyzes PDF text items to locate day rows (1..31) and AM/PM/Hours/Tasks columns
  * in a flat or text-based school DTR PDF without modifying the original document.
  */
@@ -217,9 +225,13 @@ export function detectAttendanceTableStructure(
     const columns: DetectedTableStructure['columns'] = {};
 
     // Direct explicit headers first (e.g. "AM Arrival", "AM Time In")
+    // Exclude "Official Hour Of Arrival And Departure" subtitle so it never hijacks the Hours column!
     for (const h of headerItems) {
       const n = normalizeLabel(h.text);
-      const col: DetectedColumn = { x: h.x, width: Math.max(0.06, h.width), centerX: h.x + h.width / 2 };
+      if (/\bofficial\b/.test(n) || /\barrival\s+and\s+departure\b/.test(n)) {
+        continue;
+      }
+      const col: DetectedColumn = { x: h.x, width: Math.max(0.05, h.width), centerX: h.x + h.width / 2 };
       if (/\b(am|morning)\b.*\b(arrival|in)\b/.test(n) && !columns.amIn) {
         columns.amIn = col;
       } else if (/\b(am|morning)\b.*\b(departure|depart|out)\b/.test(n) && !columns.amOut) {
@@ -228,7 +240,11 @@ export function detectAttendanceTableStructure(
         columns.pmIn = col;
       } else if (/\b(pm|afternoon)\b.*\b(departure|depart|out)\b/.test(n) && !columns.pmOut) {
         columns.pmOut = col;
-      } else if (/\b(no\s*of\s*hrs?|no\s*hours?|total\s*hours?|hours?|hrs?)\b/.test(n) && !/\btotal\s*no/.test(n) && !columns.hours) {
+      } else if (
+        /\b(no\s*of\s*hrs?|no\s*hours?|no\s*of\s*hours?|total\s*hours?|hours?|hrs?)\b/.test(n) &&
+        !/\btotal\s*no/.test(n) &&
+        !columns.hours
+      ) {
         columns.hours = col;
       } else if (/\b(tasks?|assignments?|activities|work\s*performed|accomplished)\b/.test(n) && !columns.tasks) {
         columns.tasks = { x: h.x, width: Math.max(0.24, 0.94 - h.x), centerX: h.x + Math.max(0.24, 0.94 - h.x) / 2 };
@@ -269,6 +285,27 @@ export function detectAttendanceTableStructure(
       }
     }
 
+    // Enforce strict geometric column ordering: amIn < amOut < pmIn < pmOut < hours < tasks
+    // Guarantees "No. of Hours" never overlaps or drifts into "Tasks / Assignments Performed"
+    if (columns.pmOut && columns.tasks) {
+      const gapStart = columns.pmOut.x + columns.pmOut.width;
+      const gapEnd = columns.tasks.x;
+      if (gapEnd > gapStart) {
+        if (
+          !columns.hours ||
+          columns.hours.centerX <= columns.pmOut.centerX ||
+          columns.hours.centerX >= columns.tasks.x
+        ) {
+          const gapWidth = Math.max(0.04, gapEnd - gapStart);
+          columns.hours = {
+            x: gapStart,
+            width: gapWidth,
+            centerX: gapStart + gapWidth / 2,
+          };
+        }
+      }
+    }
+
     // Refine tasks column width so it doesn't cross past the right margin
     if (columns.tasks && dayX < columns.tasks.x) {
       columns.tasks.width = Math.max(0.18, 0.94 - columns.tasks.x);
@@ -298,12 +335,18 @@ function drawCenteredInColumn(
   if (!text) return;
   const pageW = page.getWidth();
   const pageH = page.getHeight();
-  const tw = font.widthOfTextAtSize(text, size);
+  const maxW = Math.max(24, col.width * pageW - 2);
+  let drawSize = size;
+  let tw = font.widthOfTextAtSize(text, drawSize);
+  while (tw > maxW && drawSize > 6) {
+    drawSize -= 0.4;
+    tw = font.widthOfTextAtSize(text, drawSize);
+  }
   const cx = col.centerX * pageW;
   const x = cx - tw / 2;
   const yTop = pageH - normY * pageH;
-  const y = yTop - (normH * pageH) + Math.max(1, (normH * pageH - size) / 2);
-  page.drawText(text, { x, y, size, font, color: rgb(0.06, 0.09, 0.14) });
+  const y = yTop - normH * pageH + Math.max(0.5, (normH * pageH - drawSize) / 2);
+  page.drawText(text, { x, y, size: drawSize, font, color: rgb(0, 0, 0) });
 }
 
 function drawLeftInColumn(
@@ -320,10 +363,10 @@ function drawLeftInColumn(
   const pageH = page.getHeight();
   const maxW = Math.max(40, col.width * pageW - 6);
   const clipped = fitText(text, font, size, maxW);
-  const x = col.x * pageW + 2;
+  const x = col.x * pageW + 3;
   const yTop = pageH - normY * pageH;
-  const y = yTop - (normH * pageH) + Math.max(1, (normH * pageH - size) / 2);
-  page.drawText(clipped, { x, y, size, font, color: rgb(0.06, 0.09, 0.14) });
+  const y = yTop - normH * pageH + Math.max(0.5, (normH * pageH - size) / 2);
+  page.drawText(clipped, { x, y, size, font, color: rgb(0, 0, 0) });
 }
 
 /**
@@ -406,14 +449,14 @@ export async function autoPopulateUploadedDtr(
     // Helper: draw a static header value right above/beside a recognized label
     const drawStaticHeaderAboveOrBeside = (labelItem: PdfTextItemBounds, value: string, fieldLabel: string) => {
       if (!value.trim()) return;
-      const maxW = Math.min(240, pageW * 0.42);
-      const clipped = fitText(value, helveticaBold, 8.2, maxW);
-      const tw = helveticaBold.widthOfTextAtSize(clipped, 8.2);
+      const maxW = Math.min(300, pageW * 0.48);
+      const clipped = fitText(value, helveticaBold, 10.2, maxW);
+      const tw = helveticaBold.widthOfTextAtSize(clipped, 10.2);
       // Center value slightly above the label (standard school DTTR style)
       const labelCenterX = (labelItem.x + labelItem.width / 2) * pageW;
       const x = Math.max(18, Math.min(pageW - tw - 18, labelCenterX - tw / 2));
       const y = pageH - labelItem.y * pageH + 4;
-      targetPage.drawText(clipped, { x, y, size: 8.2, font: helveticaBold, color: rgb(0.06, 0.09, 0.14) });
+      targetPage.drawText(clipped, { x, y, size: 10.2, font: helveticaBold, color: rgb(0, 0, 0) });
       placedCount += 1;
       if (!recognizedFields.includes(fieldLabel)) recognizedFields.push(fieldLabel);
     };
@@ -490,32 +533,32 @@ export async function autoPopulateUploadedDtr(
         }
 
         if (amIn && row.morningTimeIn) {
-          drawCenteredInColumn(tablePage, row.morningTimeIn, amIn, pos.y, pos.height, helvetica, 6.8);
+          drawCenteredInColumn(tablePage, stripMeridiem(row.morningTimeIn), amIn, pos.y, pos.height, helveticaBold, 8.4);
           placedCount += 1;
           if (!recognizedFields.includes('Morning Time In')) recognizedFields.push('Morning Time In');
         }
         if (amOut && row.morningTimeOut) {
-          drawCenteredInColumn(tablePage, row.morningTimeOut, amOut, pos.y, pos.height, helvetica, 6.8);
+          drawCenteredInColumn(tablePage, stripMeridiem(row.morningTimeOut), amOut, pos.y, pos.height, helveticaBold, 8.4);
           placedCount += 1;
           if (!recognizedFields.includes('Morning Time Out')) recognizedFields.push('Morning Time Out');
         }
         if (pmIn && row.afternoonTimeIn) {
-          drawCenteredInColumn(tablePage, row.afternoonTimeIn, pmIn, pos.y, pos.height, helvetica, 6.8);
+          drawCenteredInColumn(tablePage, stripMeridiem(row.afternoonTimeIn), pmIn, pos.y, pos.height, helveticaBold, 8.4);
           placedCount += 1;
           if (!recognizedFields.includes('Afternoon Time In')) recognizedFields.push('Afternoon Time In');
         }
         if (pmOut && row.afternoonTimeOut) {
-          drawCenteredInColumn(tablePage, row.afternoonTimeOut, pmOut, pos.y, pos.height, helvetica, 6.8);
+          drawCenteredInColumn(tablePage, stripMeridiem(row.afternoonTimeOut), pmOut, pos.y, pos.height, helveticaBold, 8.4);
           placedCount += 1;
           if (!recognizedFields.includes('Afternoon Time Out')) recognizedFields.push('Afternoon Time Out');
         }
         if (hours && row.hoursDisplay) {
-          drawCenteredInColumn(tablePage, row.hoursDisplay, hours, pos.y, pos.height, helveticaBold, 7.0);
+          drawCenteredInColumn(tablePage, row.hoursDisplay, hours, pos.y, pos.height, helveticaBold, 8.8);
           placedCount += 1;
           if (!recognizedFields.includes('Completed Hours')) recognizedFields.push('Completed Hours');
         }
         if (tasks && row.tasks) {
-          drawLeftInColumn(tablePage, row.tasks, tasks, pos.y, pos.height, helvetica, 6.6);
+          drawLeftInColumn(tablePage, row.tasks, tasks, pos.y, pos.height, helvetica, 8.0);
           placedCount += 1;
           if (!recognizedFields.includes('Tasks Accomplished')) recognizedFields.push('Tasks Accomplished');
         }
@@ -526,11 +569,11 @@ export async function autoPopulateUploadedDtr(
         const tx = (lbl.x + lbl.width + 0.015) * pageW;
         const ty = pageH - (lbl.y + lbl.height * 0.8) * pageH;
         tablePage.drawText(monthData.monthlyTotalHours.toFixed(1), {
-          x: Math.min(pageW - 40, tx),
+          x: Math.min(pageW - 44, tx),
           y: ty,
-          size: 7.8,
+          size: 9.8,
           font: helveticaBold,
-          color: rgb(0.06, 0.09, 0.14),
+          color: rgb(0, 0, 0),
         });
         placedCount += 1;
         if (!recognizedFields.includes('Monthly Total Hours')) {

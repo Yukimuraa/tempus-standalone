@@ -12,6 +12,7 @@ import { sessionTimeIn, sessionTimeOut } from '../services/attendanceService';
 import {
   autoPopulateUploadedDtr,
   detectAttendanceTableStructure,
+  stripMeridiem,
 } from '../services/dttrAutoPopulate';
 import { autoMapAcroFormFields, detectMappingsFromTextItems } from '../services/dttrFields';
 import { listDttrDocuments, listDttrTemplates } from '../services/dttrService';
@@ -156,9 +157,10 @@ describe('Phase 5.1: Print PDF Modal & Reference System DTTR Template', () => {
     ).toBeInTheDocument();
     expect(screen.getByText('System Template')).toBeInTheDocument();
     expect(screen.getByText('Upload Your Own Template')).toBeInTheDocument();
+    expect(screen.getByText('System template selected.')).toBeInTheDocument();
 
-    // Open System Template preview inside the modal
-    fireEvent.click(screen.getByRole('button', { name: /System Template/i }));
+    // Open System Template preview inside the modal using footer CTA
+    fireEvent.click(screen.getByRole('button', { name: /Use This Template/i }));
     expect(screen.getByRole('heading', { name: 'Print System DTTR Template' })).toBeInTheDocument();
     expect(screen.getByText('ON-THE-JOB TRAINING PROGRAM')).toBeInTheDocument();
     expect(screen.getByText('DAILY TIME & TASKS RECORD (DTTR)')).toBeInTheDocument();
@@ -172,7 +174,7 @@ describe('Phase 5.1: Print PDF Modal & Reference System DTTR Template', () => {
     fireEvent.change(screen.getByLabelText('Select Month'), { target: { value: '0' } }); // January
     expect(screen.getByText(/No records for January 2026/i)).toBeInTheDocument();
 
-    // Go back and verify Upload Your Own Template immediately triggers native file picker (no old form first)
+    // Go back and verify Upload Your Own Template immediately triggers native file picker
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     const fileInput = screen.getByTestId('upload-template-file-input') as HTMLInputElement;
     expect(fileInput.accept).toContain('.pdf');
@@ -258,6 +260,24 @@ describe('Phase 5.1: Print PDF Modal & Reference System DTTR Template', () => {
     expect(table?.columns.pmOut?.x).toBeCloseTo(0.41);
     expect(table?.columns.hours?.x).toBeCloseTo(0.51);
     expect(table?.columns.tasks?.x).toBeCloseTo(0.62);
+
+    // Regression: "Official Hour Of Arrival And Departure" subtitle must NOT hijack the Hours column
+    const itemsWithOfficialSubtitle = [
+      { text: 'Official Hour Of Arrival And Departure', pageIndex: 0, x: 0.35, y: 0.16, width: 0.3, height: 0.02 },
+      ...items,
+    ];
+    const table2 = detectAttendanceTableStructure(itemsWithOfficialSubtitle);
+    expect(table2?.columns.hours).toBeDefined();
+    expect(table2!.columns.hours!.centerX).toBeGreaterThan(
+      table2!.columns.pmOut!.x + table2!.columns.pmOut!.width - 0.01,
+    );
+    expect(table2!.columns.hours!.centerX).toBeLessThan(table2!.columns.tasks!.x);
+
+    // AM/PM stripping for uploaded DTTR time display
+    expect(stripMeridiem('8:00 AM')).toBe('8:00');
+    expect(stripMeridiem('12:00 PM')).toBe('12:00');
+    expect(stripMeridiem('1:00 PM')).toBe('1:00');
+    expect(stripMeridiem('5:00 PM')).toBe('5:00');
 
     // Fillable landscape PDF preserves exact 792x612 orientation and populates AcroForm value
     const landscapeDoc = await PDFDocument.create();

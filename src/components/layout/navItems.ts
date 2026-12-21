@@ -34,7 +34,7 @@ export const APP_NAV_ITEMS: NavItemConfig[] = [
   },
   {
     key: 'reports',
-    label: 'Reports & DTTR',
+    label: 'Reports',
     path: '/app/reports',
     Icon: FileText,
     section: 'primary',

@@ -1,20 +1,25 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
+  Check,
   CheckCircle2,
   Download,
   FileText,
+  Pencil,
   Printer,
   RefreshCw,
   SlidersHorizontal,
+  Star,
+  Trash2,
   UploadCloud,
   X,
 } from 'lucide-react';
 import { Button } from '../common/Button';
 import { DttrTemplateEditor } from './DttrTemplateEditor';
 import { PdfCanvasPreview } from './PdfCanvasPreview';
+import { PdfThumbnail } from './PdfThumbnail';
 import {
   autoPopulateUploadedDtr,
   deriveOfficialScheduleSlots,
@@ -27,8 +32,14 @@ import {
   validatePdfFileMeta,
 } from '../../services/dttrPdfService';
 import {
+  deleteDttrTemplate,
+  listDttrTemplates,
+  renameDttrTemplate,
+  replaceDttrTemplateFile,
   saveDttrDocument,
   saveDttrTemplateMappings,
+  setDefaultDttrTemplate,
+  updateDttrTemplateRecognition,
   uploadDttrTemplate,
 } from '../../services/dttrService';
 import {
@@ -38,7 +49,11 @@ import {
   SYSTEM_TEMPLATE_NAME,
 } from '../../services/dttrSystemTemplate';
 import type { AttendanceRecord } from '../../types/attendance';
-import type { DttrFieldMapping, DttrTemplateRecord } from '../../types/dttr';
+import type {
+  DttrFieldMapping,
+  DttrRecognitionStatus,
+  DttrTemplateRecord,
+} from '../../types/dttr';
 import type { OjtProfileRecord, WorkingScheduleData } from '../../types/onboarding';
 import styles from './PrintDttrModal.module.css';
 
@@ -117,6 +132,15 @@ function triggerPdfPrint(pdfData: ArrayBuffer, fileName: string): void {
   document.body.appendChild(iframe);
 }
 
+function computeRecognitionStatus(
+  placedCount: number,
+  warnings: string[],
+): DttrRecognitionStatus {
+  if (placedCount === 0) return 'unrecognized';
+  if (warnings.length > 0) return 'partial';
+  return 'recognized';
+}
+
 const MONTHS = Array.from({ length: 12 }, (_, i) => ({ value: i, label: getMonthName(i) }));
 
 export function PrintDttrModal({
@@ -129,6 +153,7 @@ export function PrintDttrModal({
 }: PrintDttrModalProps) {
   const now = useMemo(() => new Date(), []);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const replaceFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [step, setStep] = useState<ModalStep>('choose');
   const [month, setMonth] = useState<number>(now.getMonth());
@@ -139,7 +164,6 @@ export function PrintDttrModal({
     () => [profile?.company.companyName, profile?.company.department].filter(Boolean).join(' / '),
     [profile],
   );
-
   const officialSlots = useMemo(
     () => deriveOfficialScheduleSlots(workingSchedule),
     [workingSchedule],
@@ -156,12 +180,38 @@ export function PrintDttrModal({
   const [isBusy, setIsBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Saved template library state
+  const [savedTemplates, setSavedTemplates] = useState<DttrTemplateRecord[]>([]);
+  const [selectedChoiceId, setSelectedChoiceId] = useState<string>('system');
+  const [loadingLibrary, setLoadingLibrary] = useState(false);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState('');
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [confirmReplaceId, setConfirmReplaceId] = useState<string | null>(null);
+  const [replaceTargetId, setReplaceTargetId] = useState<string | null>(null);
+
   // Direct Upload Your Own Template state
   const [pendingUpload, setPendingUpload] = useState<PendingPdfUpload | null>(null);
   const [templateName, setTemplateName] = useState('');
   const [activeTemplate, setActiveTemplate] = useState<DttrTemplateRecord | null>(null);
   const [liveMappings, setLiveMappings] = useState<DttrFieldMapping[]>([]);
   const [completedPdf, setCompletedPdf] = useState<CompletedUploadedPdf | null>(null);
+
+  const loadLibrary = useCallback(async () => {
+    setLoadingLibrary(true);
+    try {
+      const list = await listDttrTemplates(workspaceId);
+      setSavedTemplates(list);
+      setSelectedChoiceId((prev) => {
+        if (prev !== 'system' && list.some((t) => t.id === prev)) return prev;
+        return list.find((t) => t.isDefault)?.id ?? 'system';
+      });
+    } catch {
+      setSavedTemplates([]);
+    } finally {
+      setLoadingLibrary(false);
+    }
+  }, [workspaceId]);
 
   useEffect(() => {
     if (isOpen) {
@@ -173,14 +223,18 @@ export function PrintDttrModal({
       setActiveTemplate(null);
       setLiveMappings([]);
       setCompletedPdf(null);
+      setRenamingId(null);
+      setConfirmDeleteId(null);
+      setConfirmReplaceId(null);
       setStudentName(savedStudentName);
       setAgencyAndDepartment(defaultAgency);
       setAmArrival(officialSlots.amArrival);
       setAmDeparture(officialSlots.amDeparture);
       setPmArrival(officialSlots.pmArrival);
       setPmDeparture(officialSlots.pmDeparture);
+      void loadLibrary();
     }
-  }, [isOpen, defaultAgency, savedStudentName, officialSlots]);
+  }, [isOpen, defaultAgency, savedStudentName, officialSlots, loadLibrary]);
 
   const availableYears = useMemo(() => {
     const years = new Set<number>([now.getFullYear(), now.getFullYear() - 1, now.getFullYear() + 1]);
@@ -195,6 +249,24 @@ export function PrintDttrModal({
     () => buildSystemDttrMonthData(records, month, year),
     [records, month, year],
   );
+
+  const selectedTemplateForUse =
+    selectedChoiceId === 'system'
+      ? null
+      : savedTemplates.find((t) => t.id === selectedChoiceId) ?? null;
+
+  const selectedLabel = selectedTemplateForUse ? selectedTemplateForUse.name : 'System';
+
+  const handleUseSelectedChoice = () => {
+    if (selectedTemplateForUse) {
+      void handleUseSavedTemplate(selectedTemplateForUse);
+    } else {
+      setError(null);
+      setStep('system');
+    }
+  };
+
+  const hasUploadedDefault = savedTemplates.some((t) => t.isDefault === true);
 
   if (!isOpen) return null;
 
@@ -242,6 +314,38 @@ export function PrintDttrModal({
     }
   };
 
+  const handleReplaceFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    const targetId = replaceTargetId;
+    e.target.value = '';
+    setReplaceTargetId(null);
+    if (!file || !targetId) return;
+
+    setError(null);
+    if (!file.name.trim().toLowerCase().endsWith('.pdf')) {
+      setError('Only PDF (.pdf) template files are supported.');
+      return;
+    }
+
+    setIsBusy(true);
+    try {
+      const buffer = await readFileAsArrayBuffer(file);
+      validatePdfFileMeta(file.name, file.size, buffer);
+      const replaced = await replaceDttrTemplateFile(workspaceId, targetId, {
+        fileName: file.name,
+        pdfData: buffer,
+      });
+      await runAutoPopulateForPeriod(replaced, month, year, true);
+      setActiveTemplate(replaced);
+      await loadLibrary();
+      setStep('upload_result');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to replace template PDF.');
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
   const runAutoPopulateForPeriod = async (
     tpl: DttrTemplateRecord,
     targetMonth: number,
@@ -257,6 +361,18 @@ export function PrintDttrModal({
       month: targetMonth,
       year: targetYear,
     });
+
+    const status = computeRecognitionStatus(result.placedCount, result.warnings);
+    try {
+      const updatedTpl = await updateDttrTemplateRecognition(workspaceId, tpl.id, {
+        recognitionStatus: status,
+        recognizedFields: result.recognizedFields,
+        recognitionWarnings: result.warnings,
+      });
+      setActiveTemplate(updatedTpl);
+    } catch {
+      // Non-fatal metadata update
+    }
 
     const periodLabel = `${getMonthName(targetMonth)} ${targetYear}`;
     const docLabel = `${tpl.name} (${periodLabel})`;
@@ -292,6 +408,25 @@ export function PrintDttrModal({
     });
   };
 
+  const handleUseSavedTemplate = async (tpl: DttrTemplateRecord) => {
+    setError(null);
+    setIsBusy(true);
+    try {
+      if (!tpl.pdfData || tpl.pdfData.byteLength === 0) {
+        throw new Error('This template PDF file appears to be missing. Replace or delete it.');
+      }
+      setActiveTemplate(tpl);
+      setLiveMappings(tpl.mappings);
+      await runAutoPopulateForPeriod(tpl, month, year, true);
+      await loadLibrary();
+      setStep('upload_result');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to populate saved template.');
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
   const handleContinueAutoPopulate = async () => {
     if (!pendingUpload) return;
     setError(null);
@@ -304,11 +439,45 @@ export function PrintDttrModal({
       });
       setActiveTemplate(savedTemplate);
       await runAutoPopulateForPeriod(savedTemplate, month, year, true);
+      await loadLibrary();
       setStep('upload_result');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to populate uploaded DTR template.');
     } finally {
       setIsBusy(false);
+    }
+  };
+
+  const handleSetDefault = async (templateId: string | null) => {
+    setError(null);
+    try {
+      await setDefaultDttrTemplate(workspaceId, templateId);
+      await loadLibrary();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to update default template.');
+    }
+  };
+
+  const handleCommitRename = async (templateId: string) => {
+    setError(null);
+    try {
+      await renameDttrTemplate(workspaceId, templateId, renameDraft);
+      setRenamingId(null);
+      setRenameDraft('');
+      await loadLibrary();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to rename template.');
+    }
+  };
+
+  const handleConfirmDeleteTemplate = async (templateId: string) => {
+    setError(null);
+    try {
+      await deleteDttrTemplate(workspaceId, templateId);
+      setConfirmDeleteId(null);
+      await loadLibrary();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to delete template.');
     }
   };
 
@@ -334,6 +503,12 @@ export function PrintDttrModal({
       const updated = await saveDttrTemplateMappings(workspaceId, activeTemplate.id, mappings);
       setActiveTemplate(updated);
       setLiveMappings(updated.mappings);
+      await updateDttrTemplateRecognition(workspaceId, updated.id, {
+        recognitionStatus: 'manual',
+        recognizedFields: mappings.map((m) => m.label),
+        recognitionWarnings: [],
+      });
+      await loadLibrary();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to save field mappings.');
     }
@@ -440,11 +615,11 @@ export function PrintDttrModal({
 
   const headerSubtitle =
     step === 'choose'
-      ? 'Select a template to generate your Daily Time & Tasks Record.'
+      ? 'Select your built-in System Template or one of your saved uploaded templates.'
       : step === 'system'
         ? 'Standard OJT Daily Time & Tasks Record system template.'
         : step === 'upload_preview'
-          ? 'Confirm this PDF, then click Continue to automatically populate it with your Tempus records.'
+          ? 'Confirm this PDF, then click Continue to save and automatically populate it.'
           : step === 'upload_advanced_map'
             ? 'Optional manual coordinate adjustment for custom or scanned PDFs.'
             : 'Review your automatically populated uploaded DTR before downloading or printing.';
@@ -459,7 +634,7 @@ export function PrintDttrModal({
         if (!isBusy) onClose();
       }}
     >
-      {/* Hidden native PDF file picker triggered directly by Upload Your Own Template card */}
+      {/* Hidden native PDF file picker triggered directly by Upload New / Your First Template */}
       <input
         ref={fileInputRef}
         type="file"
@@ -469,10 +644,22 @@ export function PrintDttrModal({
         onClick={(e) => e.stopPropagation()}
         onChange={(e) => void handleNativeFileChange(e)}
       />
+      <input
+        ref={replaceFileInputRef}
+        type="file"
+        accept=".pdf,application/pdf"
+        style={{ display: 'none' }}
+        onClick={(e) => e.stopPropagation()}
+        onChange={(e) => void handleReplaceFileSelected(e)}
+      />
 
       <div
         className={`${styles.dialog} ${step === 'choose' ? styles.dialogNarrow : ''}`}
-        style={step !== 'choose' ? { maxWidth: 1120 } : undefined}
+        style={
+          step !== 'choose'
+            ? { maxWidth: 'min(1280px, 96vw)', maxHeight: 'calc(100dvh - 20px)' }
+            : { maxWidth: 880 }
+        }
         onClick={(e) => e.stopPropagation()}
       >
         <div className={styles.header}>
@@ -517,47 +704,230 @@ export function PrintDttrModal({
             </div>
           )}
 
-          {/* STEP 1: CHOOSE TEMPLATE */}
+          {/* STEP 1: CHOOSE TEMPLATE — Visual 3-Column Thumbnail Grid */}
           {step === 'choose' && (
-            <div className={styles.choiceGrid}>
+            <div className={styles.visualGrid}>
+              {/* Saved Uploaded Templates with real page-1 PDF thumbnails */}
+              {savedTemplates.map((tpl) => {
+                const isSelected = selectedChoiceId === tpl.id;
+                const isRenamingThis = renamingId === tpl.id;
+                const isConfirmingDelete = confirmDeleteId === tpl.id;
+                const isConfirmingReplace = confirmReplaceId === tpl.id;
+
+                return (
+                  <div
+                    key={tpl.id}
+                    role="button"
+                    tabIndex={0}
+                    aria-pressed={isSelected}
+                    className={`${styles.visualCard} ${
+                      isSelected ? styles.visualCardSelected : ''
+                    }`}
+                    onClick={() => setSelectedChoiceId(tpl.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setSelectedChoiceId(tpl.id);
+                      }
+                    }}
+                  >
+                    <PdfThumbnail pdfData={tpl.pdfData} alt={`${tpl.name} preview`} />
+
+                    {isRenamingThis ? (
+                      <div
+                        className={styles.renameRow}
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <input
+                          type="text"
+                          aria-label="Rename template"
+                          className={styles.input}
+                          style={{ width: '100%' }}
+                          value={renameDraft}
+                          onChange={(e) => setRenameDraft(e.target.value)}
+                          autoFocus
+                        />
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          onClick={() => void handleCommitRename(tpl.id)}
+                        >
+                          Save
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setRenamingId(null)}
+                        >
+                          Cancel
+                        </Button>
+                      </div>
+                    ) : isConfirmingDelete ? (
+                      <div
+                        className={styles.inlineConfirmBox}
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <span>Delete &ldquo;{tpl.name}&rdquo;?</span>
+                        <div className={styles.savedActionsRow}>
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            onClick={() => void handleConfirmDeleteTemplate(tpl.id)}
+                          >
+                            Delete
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => setConfirmDeleteId(null)}
+                          >
+                            Cancel
+                          </Button>
+                        </div>
+                      </div>
+                    ) : isConfirmingReplace ? (
+                      <div
+                        className={styles.inlineConfirmBox}
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <span>Replace PDF and reanalyze layout?</span>
+                        <div className={styles.savedActionsRow}>
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            onClick={() => {
+                              setConfirmReplaceId(null);
+                              setReplaceTargetId(tpl.id);
+                              replaceFileInputRef.current?.click();
+                            }}
+                          >
+                            Choose PDF
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => setConfirmReplaceId(null)}
+                          >
+                            Cancel
+                          </Button>
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        <div>
+                          <div className={styles.visualCardTitle}>{tpl.name}</div>
+                          <div className={styles.visualCardMeta}>
+                            {tpl.fileName} · {formatFileSize(tpl.fileSize)}
+                          </div>
+                        </div>
+
+                        <div className={styles.visualCardBottom}>
+                          <div
+                            className={styles.cardIconActions}
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <button
+                              type="button"
+                              className={styles.iconActionBtn}
+                              aria-label={`Set ${tpl.name} as default`}
+                              title={tpl.isDefault ? 'Default template' : 'Set as default'}
+                              onClick={() => void handleSetDefault(tpl.isDefault ? null : tpl.id)}
+                            >
+                              <Star
+                                size={13}
+                                fill={tpl.isDefault ? 'var(--accent)' : 'none'}
+                                color={tpl.isDefault ? 'var(--accent)' : 'currentColor'}
+                                aria-hidden="true"
+                              />
+                            </button>
+                            <button
+                              type="button"
+                              className={styles.iconActionBtn}
+                              aria-label={`Rename ${tpl.name}`}
+                              title="Rename"
+                              onClick={() => {
+                                setRenamingId(tpl.id);
+                                setRenameDraft(tpl.name);
+                              }}
+                            >
+                              <Pencil size={13} aria-hidden="true" />
+                            </button>
+                            <button
+                              type="button"
+                              className={`${styles.iconActionBtn} ${styles.iconActionBtnDanger}`}
+                              aria-label={`Delete ${tpl.name}`}
+                              title="Delete"
+                              onClick={() => setConfirmDeleteId(tpl.id)}
+                            >
+                              <Trash2 size={13} aria-hidden="true" />
+                            </button>
+                          </div>
+
+                          {isSelected && (
+                            <span className={styles.selectedCheck}>
+                              <Check size={13} aria-hidden="true" />
+                              Selected
+                            </span>
+                          )}
+                        </div>
+                      </>
+                    )}
+                  </div>
+                );
+              })}
+
+              {/* Built-in System Template Card */}
               <button
                 type="button"
-                className={styles.choiceCard}
-                onClick={() => {
-                  setError(null);
-                  setStep('system');
-                }}
+                aria-pressed={selectedChoiceId === 'system'}
+                className={`${styles.visualCard} ${
+                  selectedChoiceId === 'system' ? styles.visualCardSelected : ''
+                }`}
+                onClick={() => setSelectedChoiceId('system')}
               >
-                <span className={styles.choiceIcon}>
-                  <FileText size={22} aria-hidden="true" />
-                </span>
-                <span className={styles.choiceTitle}>System Template</span>
-                <span className={styles.choiceDesc}>
-                  Use the built-in Tempus DTTR template to generate your training records.
-                </span>
-                <span className={styles.choiceAction}>
-                  <span>Open System Template</span>
-                  <ArrowRight size={14} aria-hidden="true" />
-                </span>
+                <div className={styles.standardThumb}>
+                  <span className={styles.choiceIcon}>
+                    <FileText size={20} aria-hidden="true" />
+                  </span>
+                  <span className={styles.standardLabel}>STANDARD FORM</span>
+                </div>
+                <div>
+                  <div className={styles.visualCardTitle}>System Template</div>
+                  {!hasUploadedDefault && (
+                    <div className={styles.visualCardMeta}>Built-in · Default</div>
+                  )}
+                </div>
+                <div className={styles.visualCardBottom}>
+                  {selectedChoiceId === 'system' && (
+                    <span className={styles.selectedCheck}>
+                      <Check size={13} aria-hidden="true" />
+                      Selected
+                    </span>
+                  )}
+                </div>
               </button>
 
+              {/* Upload Your Own Template Card */}
               <button
                 type="button"
-                className={styles.choiceCard}
+                className={styles.visualUploadCard}
+                disabled={isBusy}
                 onClick={openNativeFilePicker}
               >
                 <span className={styles.choiceIcon}>
                   <UploadCloud size={22} aria-hidden="true" />
                 </span>
-                <span className={styles.choiceTitle}>Upload Your Own Template</span>
-                <span className={styles.choiceDesc}>
+                <span className={styles.visualCardTitle}>Upload Your Own Template</span>
+                <span className={styles.visualCardMeta}>
                   Upload a DTTR/DTR PDF template provided by your college or training agency.
                 </span>
-                <span className={styles.choiceAction}>
-                  <span>Choose PDF File</span>
-                  <ArrowRight size={14} aria-hidden="true" />
-                </span>
               </button>
+
+              {loadingLibrary && savedTemplates.length === 0 && (
+                <div className={styles.visualCardMeta} style={{ gridColumn: '1 / -1' }}>
+                  Loading saved templates…
+                </div>
+              )}
             </div>
           )}
 
@@ -827,7 +1197,7 @@ export function PrintDttrModal({
             </>
           )}
 
-          {/* STEP 2B: DIRECT UPLOAD PREVIEW (no manual mapping properties!) */}
+          {/* STEP 2B: DIRECT UPLOAD PREVIEW */}
           {step === 'upload_preview' && pendingUpload && (
             <>
               <div className={styles.controlsCard}>
@@ -839,12 +1209,24 @@ export function PrintDttrModal({
                     {formatFileSize(pendingUpload.fileSize)}
                   </span>
                   <span className={styles.summaryTotal}>
-                    Ready to auto-populate {monthData.daysRecorded} day(s) for {getMonthName(month)}{' '}
-                    {year}
+                    Ready to save &amp; auto-populate {monthData.daysRecorded} day(s)
                   </span>
                 </div>
                 <div className={styles.controlsRow}>
                   <div className={styles.controlsLeft}>
+                    <div className={styles.field}>
+                      <label htmlFor="up-preview-tpl-name" className={styles.label}>
+                        Template Display Name
+                      </label>
+                      <input
+                        id="up-preview-tpl-name"
+                        type="text"
+                        className={styles.input}
+                        placeholder="e.g., School DTTR 2026"
+                        value={templateName}
+                        onChange={(e) => setTemplateName(e.target.value)}
+                      />
+                    </div>
                     <div className={styles.field}>
                       <label htmlFor="up-preview-month" className={styles.label}>
                         Month
@@ -879,19 +1261,6 @@ export function PrintDttrModal({
                         ))}
                       </select>
                     </div>
-                    <div className={styles.field}>
-                      <label htmlFor="up-preview-student" className={styles.label}>
-                        Student Name (optional)
-                      </label>
-                      <input
-                        id="up-preview-student"
-                        type="text"
-                        className={styles.input}
-                        placeholder="Enter full name"
-                        value={studentName}
-                        onChange={(e) => setStudentName(e.target.value)}
-                      />
-                    </div>
                   </div>
                 </div>
               </div>
@@ -899,7 +1268,7 @@ export function PrintDttrModal({
               <PdfCanvasPreview
                 pdfData={pendingUpload.pdfData}
                 pageCount={pendingUpload.pageCount}
-                maxHeight={520}
+                maxHeight={700}
               />
             </>
           )}
@@ -977,7 +1346,11 @@ export function PrintDttrModal({
                 </div>
 
                 {completedPdf.warnings.length > 0 && (
-                  <div className={styles.statusError} role="status" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 4 }}>
+                  <div
+                    className={styles.statusError}
+                    role="status"
+                    style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 4 }}
+                  >
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700 }}>
                       <AlertTriangle size={15} aria-hidden="true" />
                       <span>Recognition notice</span>
@@ -994,12 +1367,12 @@ export function PrintDttrModal({
               <PdfCanvasPreview
                 pdfData={completedPdf.pdfData}
                 pageCount={completedPdf.pageCount}
-                maxHeight={560}
+                maxHeight={720}
               />
             </>
           )}
 
-          {/* OPTIONAL ADVANCED MAPPING (never shown in standard flow) */}
+          {/* OPTIONAL ADVANCED MAPPING */}
           {step === 'upload_advanced_map' && activeTemplate && (
             <DttrTemplateEditor
               template={activeTemplate}
@@ -1013,6 +1386,11 @@ export function PrintDttrModal({
 
         <div className={styles.footer}>
           <div>
+            {step === 'choose' && (
+              <span className={styles.footerSelectedLabel}>
+                {selectedLabel} template selected.
+              </span>
+            )}
             {step === 'system' && (
               <Button variant="ghost" size="sm" disabled={isBusy} onClick={() => setStep('choose')}>
                 <ArrowLeft size={14} aria-hidden="true" />
@@ -1035,10 +1413,10 @@ export function PrintDttrModal({
                 variant="ghost"
                 size="sm"
                 disabled={isBusy}
-                onClick={() => setStep('upload_preview')}
+                onClick={() => setStep('choose')}
               >
                 <ArrowLeft size={14} aria-hidden="true" />
-                <span>Back</span>
+                <span>Back to Templates</span>
               </Button>
             )}
             {step === 'upload_advanced_map' && (
@@ -1056,8 +1434,21 @@ export function PrintDttrModal({
 
           <div className={styles.footerRight}>
             <Button variant="secondary" size="sm" disabled={isBusy} onClick={onClose}>
-              {step === 'upload_preview' ? 'Cancel' : 'Close'}
+              {step === 'choose' || step === 'upload_preview' ? 'Cancel' : 'Close'}
             </Button>
+
+            {step === 'choose' && (
+              <Button
+                variant="accent"
+                size="sm"
+                disabled={isBusy}
+                onClick={handleUseSelectedChoice}
+              >
+                <Printer size={14} aria-hidden="true" />
+                <span>Use This Template</span>
+                <ArrowRight size={14} aria-hidden="true" />
+              </Button>
+            )}
 
             {step === 'system' && monthData.daysRecorded > 0 && (
               <>

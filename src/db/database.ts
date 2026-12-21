@@ -5,6 +5,7 @@ import type {
   AttendanceRecord,
   AttendanceSession,
 } from '../types/attendance';
+import type { CalendarHolidayRecord } from '../types/calendar';
 import type { DttrDocumentRecord, DttrTemplateRecord } from '../types/dttr';
 import type {
   OjtProfileRecord,
@@ -15,7 +16,7 @@ import type { ThemePreference } from '../types/theme';
 import type { AppPreferencesRecord, WorkspaceRecord } from '../types/workspace';
 
 export const DATABASE_NAME = 'TempusStandaloneDB';
-export const DATABASE_VERSION = 9;
+export const DATABASE_VERSION = 10;
 export const CURRENT_WORKSPACE_SCHEMA_VERSION = 3;
 
 interface LegacyV1WorkspaceRecord {
@@ -52,6 +53,7 @@ export class TempusDatabase extends Dexie {
   attendanceAuditLogs!: EntityTable<AttendanceAuditRecord, 'id'>;
   dttrTemplates!: EntityTable<DttrTemplateRecord, 'id'>;
   dttrDocuments!: EntityTable<DttrDocumentRecord, 'id'>;
+  calendarHolidays!: EntityTable<CalendarHolidayRecord, 'id'>;
 
   constructor(databaseName: string = DATABASE_NAME) {
     super(databaseName);
@@ -256,6 +258,19 @@ export class TempusDatabase extends Dexie {
       });
 
     // Phase 5: Add DTTR PDF template library and generated document stores
+    this.version(9).stores({
+      workspaces: 'id, &workspaceKey, updatedAt, createdAt',
+      appPreferences: 'id, &workspaceId, updatedAt',
+      ojtProfiles: 'id, &workspaceId, updatedAt',
+      workingSchedules: 'id, &workspaceId, updatedAt',
+      onboardingStates: 'id, &workspaceId, updatedAt',
+      attendanceRecords: 'id, workspaceId, &[workspaceId+date], date, status, updatedAt',
+      attendanceAuditLogs: 'id, workspaceId, attendanceId, changedAt',
+      dttrTemplates: 'id, workspaceId, updatedAt, createdAt',
+      dttrDocuments: 'id, workspaceId, templateId, createdAt',
+    });
+
+    // Phase 6A: Add confirmed/custom calendar holidays & days off store
     this.version(DATABASE_VERSION).stores({
       workspaces: 'id, &workspaceKey, updatedAt, createdAt',
       appPreferences: 'id, &workspaceId, updatedAt',
@@ -266,6 +281,7 @@ export class TempusDatabase extends Dexie {
       attendanceAuditLogs: 'id, workspaceId, attendanceId, changedAt',
       dttrTemplates: 'id, workspaceId, updatedAt, createdAt',
       dttrDocuments: 'id, workspaceId, templateId, createdAt',
+      calendarHolidays: 'id, workspaceId, date, category, updatedAt',
     });
   }
 }

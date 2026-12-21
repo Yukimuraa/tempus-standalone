@@ -4,7 +4,7 @@ import { WorkspacePlaceholderPage } from './WorkspacePlaceholderPage';
 export function ReportsPage() {
   return (
     <WorkspacePlaceholderPage
-      title="Reports & DTTR"
+      title="Reports"
       description="Generate printable Daily Time and Tasks Records and progress summaries."
       cardTitle="DTTR Generation Reserved for a Later Phase"
       cardBody="Client-side PDF generation (pdf-lib / pdfjs-dist), paper-size templates, and print previews will be integrated here in the dedicated DTTR phase."

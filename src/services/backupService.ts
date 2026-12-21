@@ -11,8 +11,16 @@ import type {
   TempusBackupAttendance,
 } from '../types/attendance';
 import type {
+  CalendarHolidayRecord,
+  HolidayCategory,
+  HolidaySource,
+  TempusBackupCalendar,
+  TempusBackupCalendarHoliday,
+} from '../types/calendar';
+import type {
   DttrDocumentRecord,
   DttrFieldMapping,
+  DttrRecognitionStatus,
   DttrTemplateRecord,
   TempusBackupDttr,
   TempusBackupDttrDocument,
@@ -597,6 +605,9 @@ export function validateBackupPayload(raw: unknown): TempusBackupPayload {
     if (raw.extensions.dttr !== undefined) {
       extensions.dttr = validateBackupDttr(raw.extensions.dttr);
     }
+    if (raw.extensions.calendar !== undefined) {
+      extensions.calendar = validateBackupCalendar(raw.extensions.calendar);
+    }
   }
 
   return {
@@ -646,6 +657,13 @@ function validateBackupDttr(raw: unknown): TempusBackupDttr {
     const mappings: DttrFieldMapping[] = Array.isArray(item.mappings)
       ? (item.mappings as DttrFieldMapping[])
       : [];
+    const validStatuses: DttrRecognitionStatus[] = ['recognized', 'partial', 'unrecognized', 'manual'];
+    const recognitionStatus =
+      typeof item.recognitionStatus === 'string' &&
+      validStatuses.includes(item.recognitionStatus as DttrRecognitionStatus)
+        ? (item.recognitionStatus as DttrRecognitionStatus)
+        : undefined;
+
     return {
       id: item.id,
       name: item.name,
@@ -658,6 +676,25 @@ function validateBackupDttr(raw: unknown): TempusBackupDttr {
         ? item.formFieldNames.filter((n): n is string => typeof n === 'string')
         : [],
       mappings,
+      ...(typeof item.isDefault === 'boolean' ? { isDefault: item.isDefault } : {}),
+      ...(recognitionStatus ? { recognitionStatus } : {}),
+      ...(Array.isArray(item.recognitionWarnings)
+        ? {
+            recognitionWarnings: item.recognitionWarnings.filter(
+              (w): w is string => typeof w === 'string',
+            ),
+          }
+        : {}),
+      ...(Array.isArray(item.recognizedFields)
+        ? {
+            recognizedFields: item.recognizedFields.filter(
+              (f): f is string => typeof f === 'string',
+            ),
+          }
+        : {}),
+      ...(typeof item.lastRecognizedAt === 'string'
+        ? { lastRecognizedAt: item.lastRecognizedAt }
+        : {}),
       createdAt: isIsoDateString(item.createdAt) ? item.createdAt : new Date().toISOString(),
       updatedAt: isIsoDateString(item.updatedAt) ? item.updatedAt : new Date().toISOString(),
     };
@@ -693,6 +730,53 @@ function validateBackupDttr(raw: unknown): TempusBackupDttr {
   });
 
   return { templates, documents };
+}
+
+function validateBackupCalendar(raw: unknown): TempusBackupCalendar {
+  if (!isPlainObject(raw)) {
+    throw new BackupValidationError('Backup calendar section must be a JSON object.');
+  }
+  const rawList = Array.isArray(raw.holidays) ? raw.holidays : [];
+  const validCategories: HolidayCategory[] = [
+    'regular_holiday',
+    'special_non_working',
+    'company_holiday',
+    'school_holiday',
+    'personal_day_off',
+    'other',
+  ];
+  const validSources: HolidaySource[] = ['ph_suggestion', 'custom'];
+
+  const holidays: TempusBackupCalendarHoliday[] = rawList.map((item) => {
+    if (!isPlainObject(item)) {
+      throw new BackupValidationError('Backup calendar holiday entry is invalid.');
+    }
+    if (
+      typeof item.id !== 'string' ||
+      typeof item.date !== 'string' ||
+      typeof item.name !== 'string' ||
+      !validCategories.includes(item.category as HolidayCategory)
+    ) {
+      throw new BackupValidationError('Backup calendar holiday is missing required fields.');
+    }
+    const source: HolidaySource = validSources.includes(item.source as HolidaySource)
+      ? (item.source as HolidaySource)
+      : 'custom';
+
+    return {
+      id: item.id,
+      date: item.date,
+      name: item.name,
+      category: item.category as HolidayCategory,
+      source,
+      isConfirmed: typeof item.isConfirmed === 'boolean' ? item.isConfirmed : true,
+      ...(typeof item.notes === 'string' ? { notes: item.notes } : {}),
+      createdAt: isIsoDateString(item.createdAt) ? item.createdAt : new Date().toISOString(),
+      updatedAt: isIsoDateString(item.updatedAt) ? item.updatedAt : new Date().toISOString(),
+    };
+  });
+
+  return { holidays };
 }
 
 export function parseBackupJson(jsonText: string): TempusBackupPayload {
@@ -736,6 +820,7 @@ export async function exportWorkspaceBackup(
       database.attendanceAuditLogs,
       database.dttrTemplates,
       database.dttrDocuments,
+      database.calendarHolidays,
     ],
     async () => {
       const workspace = await database.workspaces.get(workspaceId);
@@ -752,6 +837,7 @@ export async function exportWorkspaceBackup(
         attendanceAuditLogs,
         dttrTemplates,
         dttrDocuments,
+        calendarHolidays,
       ] = await Promise.all([
         database.appPreferences.where('workspaceId').equals(workspaceId).first(),
         database.ojtProfiles.where('workspaceId').equals(workspaceId).first(),
@@ -761,6 +847,7 @@ export async function exportWorkspaceBackup(
         database.attendanceAuditLogs.where('workspaceId').equals(workspaceId).toArray(),
         database.dttrTemplates.where('workspaceId').equals(workspaceId).toArray(),
         database.dttrDocuments.where('workspaceId').equals(workspaceId).toArray(),
+        database.calendarHolidays.where('workspaceId').equals(workspaceId).toArray(),
       ]);
 
       const validPrefs = isValidPreferences(prefs) ? prefs : null;
@@ -812,6 +899,11 @@ export async function exportWorkspaceBackup(
             hasFormFields: tpl.hasFormFields,
             formFieldNames: tpl.formFieldNames,
             mappings: tpl.mappings,
+            ...(typeof tpl.isDefault === 'boolean' ? { isDefault: tpl.isDefault } : {}),
+            ...(tpl.recognitionStatus ? { recognitionStatus: tpl.recognitionStatus } : {}),
+            ...(tpl.recognitionWarnings ? { recognitionWarnings: tpl.recognitionWarnings } : {}),
+            ...(tpl.recognizedFields ? { recognizedFields: tpl.recognizedFields } : {}),
+            ...(tpl.lastRecognizedAt ? { lastRecognizedAt: tpl.lastRecognizedAt } : {}),
             createdAt: tpl.createdAt,
             updatedAt: tpl.updatedAt,
           })),
@@ -829,6 +921,22 @@ export async function exportWorkspaceBackup(
             cumulativeOjtHours: doc.cumulativeOjtHours,
             recordsIncluded: doc.recordsIncluded,
             createdAt: doc.createdAt,
+          })),
+        };
+      }
+
+      if (calendarHolidays.length > 0) {
+        extensions.calendar = {
+          holidays: calendarHolidays.map((h) => ({
+            id: h.id,
+            date: h.date,
+            name: h.name,
+            category: h.category,
+            source: h.source,
+            isConfirmed: h.isConfirmed,
+            ...(h.notes ? { notes: h.notes } : {}),
+            createdAt: h.createdAt,
+            updatedAt: h.updatedAt,
           })),
         };
       }
@@ -921,6 +1029,7 @@ export async function restoreWorkspaceBackup(
       database.attendanceAuditLogs,
       database.dttrTemplates,
       database.dttrDocuments,
+      database.calendarHolidays,
     ],
     async () => {
       const allWorkspaces = await database.workspaces.toArray();
@@ -965,6 +1074,7 @@ export async function restoreWorkspaceBackup(
         await database.attendanceAuditLogs.where('workspaceId').equals(sameKeyRecord.id).delete();
         await database.dttrTemplates.where('workspaceId').equals(sameKeyRecord.id).delete();
         await database.dttrDocuments.where('workspaceId').equals(sameKeyRecord.id).delete();
+        await database.calendarHolidays.where('workspaceId').equals(sameKeyRecord.id).delete();
       }
 
       const restoredWorkspace: WorkspaceRecord = {
@@ -1118,9 +1228,13 @@ export async function restoreWorkspaceBackup(
         await database.dttrDocuments.where('workspaceId').equals(targetWorkspaceId).delete();
 
         const seenTemplateIds = new Set<string>();
+        let assignedDefault = false;
         for (const tpl of dttrBackup.templates) {
           if (seenTemplateIds.has(tpl.id)) continue;
           seenTemplateIds.add(tpl.id);
+          const isDefault = Boolean(tpl.isDefault) && !assignedDefault;
+          if (isDefault) assignedDefault = true;
+
           const restoredTpl: DttrTemplateRecord = {
             id: tpl.id,
             workspaceId: targetWorkspaceId,
@@ -1132,6 +1246,11 @@ export async function restoreWorkspaceBackup(
             hasFormFields: tpl.hasFormFields,
             formFieldNames: tpl.formFieldNames,
             mappings: tpl.mappings,
+            isDefault,
+            ...(tpl.recognitionStatus ? { recognitionStatus: tpl.recognitionStatus } : {}),
+            ...(tpl.recognitionWarnings ? { recognitionWarnings: tpl.recognitionWarnings } : {}),
+            ...(tpl.recognizedFields ? { recognizedFields: tpl.recognizedFields } : {}),
+            ...(tpl.lastRecognizedAt ? { lastRecognizedAt: tpl.lastRecognizedAt } : {}),
             createdAt: tpl.createdAt,
             updatedAt: tpl.updatedAt,
           };
@@ -1159,6 +1278,31 @@ export async function restoreWorkspaceBackup(
             createdAt: doc.createdAt,
           };
           await database.dttrDocuments.put(restoredDoc);
+        }
+      }
+
+      // Restore confirmed/custom calendar holidays if present (backward compatible with older backups)
+      const calendarBackup = validated.extensions?.calendar;
+      if (calendarBackup) {
+        await database.calendarHolidays.where('workspaceId').equals(targetWorkspaceId).delete();
+        const seenHolidayKeys = new Set<string>();
+        for (const h of calendarBackup.holidays) {
+          const dedupeKey = `${h.date}:${h.category}`;
+          if (seenHolidayKeys.has(dedupeKey)) continue;
+          seenHolidayKeys.add(dedupeKey);
+          const restoredHoliday: CalendarHolidayRecord = {
+            id: h.id,
+            workspaceId: targetWorkspaceId,
+            date: h.date,
+            name: h.name,
+            category: h.category,
+            source: h.source,
+            isConfirmed: h.isConfirmed,
+            ...(h.notes ? { notes: h.notes } : {}),
+            createdAt: h.createdAt,
+            updatedAt: h.updatedAt,
+          };
+          await database.calendarHolidays.put(restoredHoliday);
         }
       }
 
