@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef } from 'react';
 import { Clock } from 'lucide-react';
-import { playTimePickerTick } from '../../services/timePickerSound';
+import { playTimePickerTick, unlockTimePickerAudio } from '../../services/timePickerSound';
 import styles from './IosWheelTimePicker.module.css';
 
 const ITEM_HEIGHT = 36;
@@ -102,6 +102,7 @@ function WheelColumn({ label, items, selectedIndex, onSelectIndex }: WheelColumn
   };
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    unlockTimePickerAudio();
     if (event.key === 'ArrowDown') {
       event.preventDefault();
       const next = Math.min(items.length - 1, selectedIndex + 1);
@@ -146,6 +147,9 @@ function WheelColumn({ label, items, selectedIndex, onSelectIndex }: WheelColumn
       aria-activedescendant={`${label.replace(/\s+/g, '-')}-opt-${selectedIndex}`}
       onScroll={handleScroll}
       onKeyDown={handleKeyDown}
+      onTouchStart={() => unlockTimePickerAudio()}
+      onPointerDown={() => unlockTimePickerAudio()}
+      onMouseDown={() => unlockTimePickerAudio()}
     >
       <div className={styles.spacer} aria-hidden="true" />
       {items.map((item, idx) => {
@@ -163,6 +167,7 @@ function WheelColumn({ label, items, selectedIndex, onSelectIndex }: WheelColumn
             aria-selected={dist === 0}
             className={className}
             onClick={() => {
+              unlockTimePickerAudio();
               if (idx !== selectedIndex) {
                 playTimePickerTick();
               }
@@ -208,7 +213,10 @@ export function IosWheelTimePicker({
           <button
             type="button"
             className={styles.setBtn}
-            onClick={() => onChange(defaultWhenSet)}
+            onClick={() => {
+              unlockTimePickerAudio();
+              onChange(defaultWhenSet);
+            }}
           >
             Set Time
           </button>

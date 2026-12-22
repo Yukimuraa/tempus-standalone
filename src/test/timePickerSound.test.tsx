@@ -8,6 +8,7 @@ import {
   isTimePickerSoundEnabled,
   playTimePickerTick,
   setTimePickerSoundEnabledCache,
+  unlockTimePickerAudio,
 } from '../services/timePickerSound';
 import {
   createWorkspace,
@@ -138,5 +139,104 @@ describe('Phase 5: Time Picker Sound Enhancement', () => {
     fireEvent.keyDown(hourList, { key: 'ArrowDown' });
     expect(onChange).toHaveBeenCalledWith('09:00');
     expect(start).toHaveBeenCalledTimes(1);
+  });
+
+  it('unlocks suspended/interrupted AudioContext on touchstart, primes silent buffer once, and reuses one context', async () => {
+    const start = vi.fn();
+    const stop = vi.fn();
+    const silentStart = vi.fn();
+    let ctorCalls = 0;
+
+    class IosMockAudioContext {
+      state: AudioContextState | 'interrupted' = 'suspended';
+      currentTime = 0;
+      destination = {};
+      constructor() {
+        ctorCalls += 1;
+      }
+      createOscillator = vi.fn(() => ({
+        type: 'sine',
+        frequency: { setValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn() },
+        connect: vi.fn(),
+        disconnect: vi.fn(),
+        onended: null,
+        start,
+        stop,
+      }));
+      createGain = vi.fn(() => ({
+        gain: {
+          setValueAtTime: vi.fn(),
+          linearRampToValueAtTime: vi.fn(),
+          exponentialRampToValueAtTime: vi.fn(),
+        },
+        connect: vi.fn(),
+        disconnect: vi.fn(),
+      }));
+      createBuffer = vi.fn(() => ({}));
+      createBufferSource = vi.fn(() => ({
+        buffer: null,
+        connect: vi.fn(),
+        disconnect: vi.fn(),
+        onended: null,
+        start: silentStart,
+      }));
+      resume = vi.fn(async () => {
+        this.state = 'running';
+      });
+    }
+
+    (window as Window & { AudioContext?: unknown }).AudioContext = undefined;
+    (window as Window & { webkitAudioContext?: unknown }).webkitAudioContext = IosMockAudioContext;
+    setTimePickerSoundEnabledCache(true);
+
+    const onChange = vi.fn();
+    render(
+      <IosWheelTimePicker
+        label="Morning Time In"
+        value="08:00"
+        onChange={onChange}
+      />,
+    );
+
+    const hourList = screen.getByRole('listbox', { name: 'Morning Time In hour' });
+    fireEvent.touchStart(hourList);
+    fireEvent.touchStart(hourList);
+    expect(ctorCalls).toBe(1);
+    expect(silentStart).toHaveBeenCalledTimes(1);
+
+    // Wait for async resume promise to settle
+    await Promise.resolve();
+    expect(playTimePickerTick()).toBe(true);
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(ctorCalls).toBe(1);
+
+    // Simulate iOS backgrounding -> interrupted state
+    const ctx = unlockTimePickerAudio();
+    expect(ctx).not.toBeNull();
+    if (ctx) {
+      (ctx as unknown as { state: string }).state = 'interrupted';
+    }
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.now() + 100);
+    playTimePickerTick();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(start).toHaveBeenCalledTimes(2);
+    expect(ctorCalls).toBe(1);
+  });
+
+  it('does not create or unlock AudioContext when sound preference is OFF', () => {
+    let ctorCalls = 0;
+    class CountingAudioContext {
+      state = 'suspended';
+      constructor() {
+        ctorCalls += 1;
+      }
+    }
+    (window as Window & { AudioContext?: unknown }).AudioContext = CountingAudioContext;
+    setTimePickerSoundEnabledCache(false);
+
+    expect(unlockTimePickerAudio()).toBeNull();
+    expect(ctorCalls).toBe(0);
   });
 });

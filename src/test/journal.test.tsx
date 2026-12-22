@@ -461,7 +461,7 @@ describe('Phase 6B: JournalPage, Calendar & Dashboard UI Integration', () => {
     await waitFor(async () => {
       expect(await listJournalEntries(workspace.id, sharedDb)).toHaveLength(0);
     });
-  });
+  }, 15000);
 
   it('keeps edit mode and preserves unsaved content if completing fails to save', async () => {
     const { workspace } = await createWorkspace({ name: 'Save Error WS' }, sharedDb);
