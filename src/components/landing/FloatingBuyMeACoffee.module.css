@@ -1,0 +1,77 @@
+.floatingBtn {
+  position: fixed;
+  left: max(20px, env(safe-area-inset-left, 0px));
+  bottom: max(20px, env(safe-area-inset-bottom, 0px));
+  z-index: 90;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 46px;
+  padding: 0 18px;
+  border: 1px solid rgba(13, 12, 34, 0.14);
+  border-radius: 12px;
+  background-color: #FFDD00;
+  color: #0D0C22;
+  font-family: inherit;
+  font-size: 0.94rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 8px 24px rgba(13, 12, 34, 0.18), 0 2px 6px rgba(13, 12, 34, 0.1);
+  transition:
+    transform var(--transition-fast),
+    background-color var(--transition-fast),
+    box-shadow var(--transition-fast);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.floatingBtn:hover {
+  background-color: #F5D200;
+  transform: translateY(-2px);
+  box-shadow: 0 12px 28px rgba(13, 12, 34, 0.22), 0 4px 10px rgba(13, 12, 34, 0.12);
+}
+
+.floatingBtn:active {
+  background-color: #EBCA00;
+  transform: translateY(0);
+}
+
+.floatingBtn:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.icon {
+  flex-shrink: 0;
+  stroke-width: 2.25;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .floatingBtn {
+    transition: background-color var(--transition-fast);
+  }
+
+  .floatingBtn:hover,
+  .floatingBtn:active {
+    transform: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .floatingBtn {
+    left: max(12px, env(safe-area-inset-left, 0px));
+    bottom: max(12px, env(safe-area-inset-bottom, 0px));
+    min-height: 44px;
+    padding: 0 14px;
+    gap: 8px;
+    font-size: 0.86rem;
+    border-radius: 10px;
+  }
+}
+
+:global([data-theme='dark']) .floatingBtn {
+  border-color: rgba(255, 221, 0, 0.35);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.4);
+}

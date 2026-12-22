@@ -52,7 +52,7 @@
 }
 
 .card {
-  width: 280px;
+  width: min(280px, 78vw);
   flex-shrink: 0;
   background-color: var(--bg-surface);
   border: 1px solid var(--border);

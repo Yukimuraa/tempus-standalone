@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { FeaturesSection } from '../../components/landing/FeaturesSection';
+import { FloatingBuyMeACoffee } from '../../components/landing/FloatingBuyMeACoffee';
 import { FooterSection } from '../../components/landing/FooterSection';
 import { HeroSection } from '../../components/landing/HeroSection';
 import { HowItWorksSection } from '../../components/landing/HowItWorksSection';
@@ -44,6 +45,7 @@ export function LandingPage() {
         <MobileShowcaseSection />
       </main>
       <FooterSection />
+      <FloatingBuyMeACoffee />
     </div>
   );
 }

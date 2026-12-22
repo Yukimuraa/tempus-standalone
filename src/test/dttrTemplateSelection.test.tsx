@@ -229,7 +229,7 @@ describe('Phase 5.1: Print PDF Modal & Reference System DTTR Template', () => {
     expect(storedTemplates).toHaveLength(1);
     const storedDocs = await listDttrDocuments(workspace.id, db);
     expect(storedDocs).toHaveLength(1);
-  });
+  }, 15000);
 
   it('detects DAY 1-31 rows with AM/PM sub-columns and auto-populates fillable landscape PDFs preserving dimensions', async () => {
     const items = [

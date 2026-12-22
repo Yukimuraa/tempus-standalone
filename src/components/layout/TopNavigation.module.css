@@ -201,7 +201,8 @@
 @media (max-width: 768px) {
   .workspaceTrigger {
     padding: 0;
-    width: 38px;
+    width: 42px;
+    height: 42px;
     justify-content: center;
   }
 

@@ -1,23 +1,87 @@
+import { lazy, Suspense } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AppLoadingScreen, DatabaseErrorScreen } from '../components/common/StateScreens';
 import { AppShell } from '../components/layout/AppShell';
 import { useWorkspace } from '../hooks/useWorkspace';
-import { AttendancePage } from '../pages/attendance/AttendancePage';
-import { DashboardPage } from '../pages/dashboard/DashboardPage';
-import {
-  HelpSupportPage,
-  PrivacyPolicyPage,
-  TermsOfServicePage,
-} from '../pages/landing/InfoPages';
-import { AboutTempusPage, FeedbackPage, SupportPage } from '../pages/landing/PublicPages';
 import { LandingPage } from '../pages/landing/LandingPage';
-import { OnboardingPage } from '../pages/onboarding/OnboardingPage';
-import { CalendarPage } from '../pages/calendar/CalendarPage';
-import { ReportsPage } from '../pages/reports/ReportsPage';
-import { JournalPage } from '../pages/journal/JournalPage';
-import { ProfilePage } from '../pages/profile/ProfilePage';
-import { SettingsPage } from '../pages/settings/SettingsPage';
-import { WorkspaceSetupPage } from '../pages/workspace/WorkspaceSetupPage';
+
+// Route-level code splitting so the landing page and app shell load quickly.
+// Heavy modules (DTTR/PDF, Supabase client, Calendar, Journal, Reports) load on demand.
+const WorkspaceSetupPage = lazy(() =>
+  import('../pages/workspace/WorkspaceSetupPage').then((m) => ({
+    default: m.WorkspaceSetupPage,
+  })),
+);
+const OnboardingPage = lazy(() =>
+  import('../pages/onboarding/OnboardingPage').then((m) => ({
+    default: m.OnboardingPage,
+  })),
+);
+const DashboardPage = lazy(() =>
+  import('../pages/dashboard/DashboardPage').then((m) => ({
+    default: m.DashboardPage,
+  })),
+);
+const AttendancePage = lazy(() =>
+  import('../pages/attendance/AttendancePage').then((m) => ({
+    default: m.AttendancePage,
+  })),
+);
+const ReportsPage = lazy(() =>
+  import('../pages/reports/ReportsPage').then((m) => ({
+    default: m.ReportsPage,
+  })),
+);
+const CalendarPage = lazy(() =>
+  import('../pages/calendar/CalendarPage').then((m) => ({
+    default: m.CalendarPage,
+  })),
+);
+const JournalPage = lazy(() =>
+  import('../pages/journal/JournalPage').then((m) => ({
+    default: m.JournalPage,
+  })),
+);
+const ProfilePage = lazy(() =>
+  import('../pages/profile/ProfilePage').then((m) => ({
+    default: m.ProfilePage,
+  })),
+);
+const SettingsPage = lazy(() =>
+  import('../pages/settings/SettingsPage').then((m) => ({
+    default: m.SettingsPage,
+  })),
+);
+const FeedbackPage = lazy(() =>
+  import('../pages/landing/PublicPages').then((m) => ({
+    default: m.FeedbackPage,
+  })),
+);
+const AboutTempusPage = lazy(() =>
+  import('../pages/landing/PublicPages').then((m) => ({
+    default: m.AboutTempusPage,
+  })),
+);
+const SupportPage = lazy(() =>
+  import('../pages/landing/PublicPages').then((m) => ({
+    default: m.SupportPage,
+  })),
+);
+const HelpSupportPage = lazy(() =>
+  import('../pages/landing/InfoPages').then((m) => ({
+    default: m.HelpSupportPage,
+  })),
+);
+const PrivacyPolicyPage = lazy(() =>
+  import('../pages/landing/InfoPages').then((m) => ({
+    default: m.PrivacyPolicyPage,
+  })),
+);
+const TermsOfServicePage = lazy(() =>
+  import('../pages/landing/InfoPages').then((m) => ({
+    default: m.TermsOfServicePage,
+  })),
+);
 
 function RootEntryRoute() {
   const { workspace, onboardingStatus } = useWorkspace();
@@ -69,31 +133,33 @@ export function AppRoutes() {
   }
 
   return (
-    <Routes>
-      <Route path="/" element={<RootEntryRoute />} />
-      <Route path="/landing" element={<LandingPage />} />
-      <Route path="/setup" element={<WorkspaceSetupPage />} />
-      <Route path="/onboarding" element={<OnboardingRoute />} />
-      <Route path="/feedback" element={<FeedbackPage />} />
-      <Route path="/about" element={<AboutTempusPage />} />
-      <Route path="/support" element={<SupportPage />} />
-      <Route path="/privacy" element={<PrivacyPolicyPage />} />
-      <Route path="/terms" element={<TermsOfServicePage />} />
-      <Route path="/help" element={<HelpSupportPage />} />
+    <Suspense fallback={<AppLoadingScreen />}>
+      <Routes>
+        <Route path="/" element={<RootEntryRoute />} />
+        <Route path="/landing" element={<LandingPage />} />
+        <Route path="/setup" element={<WorkspaceSetupPage />} />
+        <Route path="/onboarding" element={<OnboardingRoute />} />
+        <Route path="/feedback" element={<FeedbackPage />} />
+        <Route path="/about" element={<AboutTempusPage />} />
+        <Route path="/support" element={<SupportPage />} />
+        <Route path="/privacy" element={<PrivacyPolicyPage />} />
+        <Route path="/terms" element={<TermsOfServicePage />} />
+        <Route path="/help" element={<HelpSupportPage />} />
 
-      <Route path="/app" element={<ProtectedAppShell />}>
-        <Route index element={<Navigate to="dashboard" replace />} />
-        <Route path="dashboard" element={<DashboardPage />} />
-        <Route path="time-logs" element={<AttendancePage />} />
-        <Route path="reports" element={<ReportsPage />} />
-        <Route path="calendar" element={<CalendarPage />} />
-        <Route path="journal" element={<JournalPage />} />
-        <Route path="profile" element={<ProfilePage />} />
-        <Route path="settings" element={<SettingsPage />} />
-      </Route>
+        <Route path="/app" element={<ProtectedAppShell />}>
+          <Route index element={<Navigate to="dashboard" replace />} />
+          <Route path="dashboard" element={<DashboardPage />} />
+          <Route path="time-logs" element={<AttendancePage />} />
+          <Route path="reports" element={<ReportsPage />} />
+          <Route path="calendar" element={<CalendarPage />} />
+          <Route path="journal" element={<JournalPage />} />
+          <Route path="profile" element={<ProfilePage />} />
+          <Route path="settings" element={<SettingsPage />} />
+        </Route>
 
-      <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </Suspense>
   );
 }
 

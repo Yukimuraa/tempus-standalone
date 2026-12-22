@@ -444,3 +444,22 @@
     display: none;
   }
 }
+
+@media (max-width: 380px) {
+  .weekdayRow,
+  .daysGrid {
+    gap: 2px;
+  }
+  .dayCell {
+    min-height: 50px;
+    padding: 3px;
+    gap: 2px;
+  }
+  .dayNum {
+    font-size: 0.74rem;
+  }
+  .statusPill {
+    padding: 1px 3px;
+    gap: 2px;
+  }
+}

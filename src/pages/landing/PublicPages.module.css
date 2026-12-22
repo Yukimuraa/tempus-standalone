@@ -413,6 +413,22 @@
   color: var(--text-muted);
 }
 
+.supportBlock {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding-bottom: 22px;
+  border-bottom: 1px solid var(--border);
+}
+
+.supportCopy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
 .contactRow {
   display: flex;
   align-items: center;

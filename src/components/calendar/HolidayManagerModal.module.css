@@ -277,4 +277,15 @@
   .formGrid {
     grid-template-columns: minmax(0, 1fr);
   }
+  .closeBtn {
+    width: 40px;
+    height: 40px;
+  }
+  .actions {
+    gap: 6px;
+  }
+  .actions button {
+    min-width: 38px;
+    min-height: 38px;
+  }
 }

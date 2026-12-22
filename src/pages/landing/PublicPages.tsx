@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   Check,
+  Coffee,
   Copy,
   HelpCircle,
   Mail,
@@ -13,6 +14,7 @@ import {
 import { Link } from 'react-router-dom';
 import { BrandLogo } from '../../components/common/BrandLogo';
 import { Button } from '../../components/common/Button';
+import { BuyMeACoffeeModal } from '../../components/common/BuyMeACoffeeModal';
 import { ThemeToggle } from '../../components/common/ThemeToggle';
 import { FooterSection } from '../../components/landing/FooterSection';
 import { TestimonialsCarousel } from '../../components/landing/TestimonialsCarousel';
@@ -318,7 +320,7 @@ export function FeedbackPage() {
           Public Feedback Statistics
         </h2>
 
-        {loadError && (
+        {loadError && isOnline && (
           <div className={`${styles.status} ${styles.statusWarning}`} role="status">
             {loadError}
           </div>
@@ -326,8 +328,20 @@ export function FeedbackPage() {
 
         {loading ? (
           <p className={styles.hint}>Loading public feedback…</p>
+        ) : !isOnline && items.length === 0 ? (
+          <div className={`${styles.status} ${styles.statusWarning}`} role="status">
+            You&apos;re offline and no previously loaded feedback is cached on this device yet.
+          </div>
         ) : (
           <>
+            {(!isOnline || source === 'cache') && items.length > 0 && (
+              <p className={styles.hint} role="status">
+                {!isOnline
+                  ? "You're offline. Showing previously loaded feedback."
+                  : 'Showing previously loaded feedback.'}
+              </p>
+            )}
+
             <div className={styles.statsRow}>
               <div className={styles.statTile}>
                 <span className={styles.statLabel}>Average Rating</span>
@@ -364,10 +378,6 @@ export function FeedbackPage() {
               })}
             </div>
 
-            {source === 'cache' && items.length > 0 && (
-              <p className={styles.hint}>Showing previously cached feedback.</p>
-            )}
-
             <TestimonialsCarousel items={items} />
           </>
         )}
@@ -378,6 +388,7 @@ export function FeedbackPage() {
 
 export function AboutTempusPage() {
   const currentYear = new Date().getFullYear();
+  const [supportOpen, setSupportOpen] = useState(false);
 
   return (
     <PublicPageShell title="About Tempus">
@@ -410,10 +421,29 @@ export function AboutTempusPage() {
           </div>
         </div>
 
+        <section className={styles.supportBlock} aria-labelledby="about-support-heading">
+          <div className={styles.supportCopy}>
+            <h2 id="about-support-heading" className={styles.subHeading}>
+              Support Tempus
+            </h2>
+            <p className={styles.prose}>
+              Enjoying Tempus? You can support continued development directly through Maya.
+            </p>
+          </div>
+          <div className={styles.actions}>
+            <Button variant="secondary" size="sm" onClick={() => setSupportOpen(true)}>
+              <Coffee size={15} aria-hidden="true" />
+              <span>Buy Me a Coffee</span>
+            </Button>
+          </div>
+        </section>
+
         <p className={styles.copyright}>
           &copy; {currentYear} JOEMARIE DAMASING. All rights reserved.
         </p>
       </article>
+
+      <BuyMeACoffeeModal isOpen={supportOpen} onClose={() => setSupportOpen(false)} />
     </PublicPageShell>
   );
 }

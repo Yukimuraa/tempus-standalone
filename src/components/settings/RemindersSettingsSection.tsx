@@ -83,11 +83,13 @@ export function RemindersSettingsSection() {
             Local attendance, journal, and progress reminders using your saved working schedule.
           </p>
         </div>
-        <IosSwitch
-          checked={settings.enabled}
-          onChange={(enabled) => void updateSettings({ enabled })}
-          ariaLabel="Enable reminders"
-        />
+        <div className={styles.rowSwitch}>
+          <IosSwitch
+            checked={settings.enabled}
+            onChange={(enabled) => void updateSettings({ enabled })}
+            ariaLabel="Enable reminders"
+          />
+        </div>
       </div>
 
       <div className={styles.rows}>
@@ -98,9 +100,9 @@ export function RemindersSettingsSection() {
               Reminds you before your scheduled fixed shift begins (skips holidays &amp; days off).
             </span>
           </div>
-          <div className={styles.rowControls}>
-            <label className={styles.rowDesc}>
-              Min before{' '}
+          <div className={styles.rowExtras}>
+            <label className={styles.inlineLabel}>
+              <span>Min before</span>
               <input
                 type="number"
                 min={0}
@@ -115,6 +117,8 @@ export function RemindersSettingsSection() {
                 }
               />
             </label>
+          </div>
+          <div className={styles.rowSwitch}>
             <IosSwitch
               checked={settings.timeInEnabled}
               onChange={(timeInEnabled) => void updateSettings({ timeInEnabled })}
@@ -130,7 +134,7 @@ export function RemindersSettingsSection() {
               Reminds you at shift end if you have not logged your Time Out yet.
             </span>
           </div>
-          <div className={styles.rowControls}>
+          <div className={styles.rowSwitch}>
             <IosSwitch
               checked={settings.timeOutEnabled}
               onChange={(timeOutEnabled) => void updateSettings({ timeOutEnabled })}
@@ -146,7 +150,7 @@ export function RemindersSettingsSection() {
               Encourages completing today’s Daily Journal (skipped once completed).
             </span>
           </div>
-          <div className={styles.rowControls}>
+          <div className={styles.rowExtras}>
             <input
               type="time"
               aria-label="Daily Journal reminder time"
@@ -154,6 +158,8 @@ export function RemindersSettingsSection() {
               value={settings.dailyJournalTime}
               onChange={(e) => void updateSettings({ dailyJournalTime: e.target.value })}
             />
+          </div>
+          <div className={styles.rowSwitch}>
             <IosSwitch
               checked={settings.dailyJournalEnabled}
               onChange={(dailyJournalEnabled) => void updateSettings({ dailyJournalEnabled })}
@@ -169,7 +175,7 @@ export function RemindersSettingsSection() {
               Weekly reminder to review your completed hours and remaining target.
             </span>
           </div>
-          <div className={styles.rowControls}>
+          <div className={styles.rowExtras}>
             <select
               aria-label="OJT Progress reminder day"
               className={styles.select}
@@ -191,6 +197,8 @@ export function RemindersSettingsSection() {
               value={settings.ojtProgressTime}
               onChange={(e) => void updateSettings({ ojtProgressTime: e.target.value })}
             />
+          </div>
+          <div className={styles.rowSwitch}>
             <IosSwitch
               checked={settings.ojtProgressEnabled}
               onChange={(ojtProgressEnabled) => void updateSettings({ ojtProgressEnabled })}

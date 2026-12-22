@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -12,9 +12,16 @@ import { BrandLogo } from '../../components/common/BrandLogo';
 import { Button } from '../../components/common/Button';
 import { ThemeToggle } from '../../components/common/ThemeToggle';
 import { CreateWorkspaceModal } from '../../components/workspace/CreateWorkspaceModal';
-import { RestoreBackupModal } from '../../components/workspace/RestoreBackupModal';
 import { useWorkspace } from '../../hooks/useWorkspace';
 import styles from './WorkspaceSetupPage.module.css';
+
+// Lazy-load RestoreBackupModal (and its transitive pdf-lib/backupService graph)
+// only when the user opens the restore flow.
+const RestoreBackupModal = lazy(() =>
+  import('../../components/workspace/RestoreBackupModal').then((m) => ({
+    default: m.RestoreBackupModal,
+  })),
+);
 
 export function WorkspaceSetupPage() {
   const { workspace, onboardingStatus } = useWorkspace();
@@ -142,16 +149,20 @@ export function WorkspaceSetupPage() {
         }}
       />
 
-      <RestoreBackupModal
-        isOpen={restoreOpen}
-        onClose={() => setRestoreOpen(false)}
-        onRestored={(_name, onboardingCompleted) => {
-          setRestoreOpen(false);
-          navigate(onboardingCompleted ? '/app/dashboard' : '/onboarding', {
-            replace: true,
-          });
-        }}
-      />
+      {restoreOpen && (
+        <Suspense fallback={null}>
+          <RestoreBackupModal
+            isOpen={restoreOpen}
+            onClose={() => setRestoreOpen(false)}
+            onRestored={(_name, onboardingCompleted) => {
+              setRestoreOpen(false);
+              navigate(onboardingCompleted ? '/app/dashboard' : '/onboarding', {
+                replace: true,
+              });
+            }}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

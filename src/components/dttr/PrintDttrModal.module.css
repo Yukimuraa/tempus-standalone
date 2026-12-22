@@ -813,6 +813,17 @@
   }
 }
 
+@media (max-width: 640px) {
+  .paperViewport {
+    padding: 14px 10px;
+    -webkit-overflow-scrolling: touch;
+  }
+  .iconActionBtn {
+    width: 40px;
+    height: 40px;
+  }
+}
+
 @media (max-width: 520px) {
   .visualGrid {
     grid-template-columns: minmax(0, 1fr);

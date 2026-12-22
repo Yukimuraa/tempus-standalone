@@ -52,50 +52,50 @@ describe('AppRoutes workspace detection & onboarding routing', () => {
     expect(screen.getByRole('heading', { name: /Meet Tempus/i })).toBeInTheDocument();
   });
 
-  it('directs a workspace with incomplete onboarding to /onboarding', () => {
+  it('directs a workspace with incomplete onboarding to /onboarding', async () => {
     renderWithWorkspace(['/'], {
       workspace: sampleWorkspace,
       onboardingStatus: 'in_progress',
     });
     expect(
-      screen.getByRole('heading', { name: /Configure Your OJT Workspace/i }),
+      await screen.findByRole('heading', { name: /Configure Your OJT Workspace/i }),
     ).toBeInTheDocument();
   });
 
-  it('blocks /app/dashboard and directs incomplete onboarding to /onboarding', () => {
+  it('blocks /app/dashboard and directs incomplete onboarding to /onboarding', async () => {
     renderWithWorkspace(['/app/dashboard'], {
       workspace: sampleWorkspace,
       onboardingStatus: 'not_started',
     });
     expect(
-      screen.getByRole('heading', { name: /Configure Your OJT Workspace/i }),
+      await screen.findByRole('heading', { name: /Configure Your OJT Workspace/i }),
     ).toBeInTheDocument();
   });
 
-  it('redirects a returning visitor with completed onboarding directly to /app/dashboard', () => {
+  it('redirects a returning visitor with completed onboarding directly to /app/dashboard', async () => {
     renderWithWorkspace(['/'], {
       workspace: sampleWorkspace,
       onboardingStatus: 'completed',
     });
-    expect(screen.getByRole('heading', { name: 'Dashboard' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeInTheDocument();
     expect(screen.getAllByText(/Returning Student Workspace/i).length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('Target Hours')).toBeInTheDocument();
     expect(screen.getByText('Completed Hours')).toBeInTheDocument();
     expect(screen.getByText('Overall OJT Completion')).toBeInTheDocument();
   });
 
-  it('redirects /onboarding to /app/dashboard when onboarding is already completed', () => {
+  it('redirects /onboarding to /app/dashboard when onboarding is already completed', async () => {
     renderWithWorkspace(['/onboarding'], {
       workspace: sampleWorkspace,
       onboardingStatus: 'completed',
     });
-    expect(screen.getByRole('heading', { name: 'Dashboard' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeInTheDocument();
   });
 
-  it('redirects /app/dashboard to /setup when no active workspace exists', () => {
+  it('redirects /app/dashboard to /setup when no active workspace exists', async () => {
     renderWithWorkspace(['/app/dashboard'], { workspace: null });
     expect(
-      screen.getByRole('heading', { name: /Set Up Your Tempus Workspace/i }),
+      await screen.findByRole('heading', { name: /Set Up Your Tempus Workspace/i }),
     ).toBeInTheDocument();
   });
 

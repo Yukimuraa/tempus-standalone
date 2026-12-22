@@ -11,15 +11,7 @@ export default defineConfig({
     VitePWA({
       registerType: 'prompt',
       injectRegister: false,
-      includeAssets: [
-        'favicon.svg',
-        'brand-logo.png',
-        'brand-logo.svg',
-        'icons/icon-192.png',
-        'icons/icon-512.png',
-        'icons/icon-maskable-512.png',
-        'icons/apple-touch-icon.png',
-      ],
+      includeManifestIcons: false,
       manifest: {
         id: '/',
         name: 'Tempus',
@@ -55,18 +47,50 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,mjs,css,html,ico,png,svg,woff,woff2,webmanifest}'],
+        globPatterns: ['**/*.{js,mjs,css,html,ico,png,jpg,svg,woff,woff2}'],
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
         navigateFallback: '/index.html',
+        navigateFallbackDenylist: [/^\/api\//],
         cleanupOutdatedCaches: true,
         clientsClaim: true,
         skipWaiting: false,
+        runtimeCaching: [
+          {
+            urlPattern: /^https:\/\/[^/]*\.supabase\.co\//i,
+            handler: 'NetworkOnly',
+          },
+        ],
       },
       devOptions: {
         enabled: false,
       },
     }),
   ],
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return undefined;
+          if (id.includes('react-router-dom') || id.includes('/react-dom/') || id.includes('\\react-dom\\') || id.includes('/react/') || id.includes('\\react\\')) {
+            return 'vendor-react';
+          }
+          if (id.includes('dexie')) {
+            return 'vendor-dexie';
+          }
+          if (id.includes('@supabase')) {
+            return 'vendor-supabase';
+          }
+          if (id.includes('pdf-lib')) {
+            return 'vendor-pdf-lib';
+          }
+          if (id.includes('lucide-react')) {
+            return 'vendor-icons';
+          }
+          return undefined;
+        },
+      },
+    },
+  },
   server: {
     host: '127.0.0.1',
     port: 5173,

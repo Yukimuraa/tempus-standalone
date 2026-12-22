@@ -141,7 +141,6 @@ export async function fetchPublicFeedback(): Promise<FeedbackFetchResult> {
     return {
       items: cached,
       source: 'cache',
-      error: 'You are currently offline. Showing previously cached feedback.',
     };
   }
 
@@ -161,7 +160,9 @@ export async function fetchPublicFeedback(): Promise<FeedbackFetchResult> {
       return {
         items: cached,
         source: 'cache',
-        error: 'Unable to load latest feedback right now. Please try again shortly.',
+        ...(cached.length === 0
+          ? { error: 'Unable to load latest feedback right now. Please try again shortly.' }
+          : {}),
       };
     }
 
@@ -172,7 +173,9 @@ export async function fetchPublicFeedback(): Promise<FeedbackFetchResult> {
     return {
       items: cached,
       source: 'cache',
-      error: 'Network error while loading public feedback.',
+      ...(cached.length === 0
+        ? { error: 'Network error while loading public feedback.' }
+        : {}),
     };
   }
 }

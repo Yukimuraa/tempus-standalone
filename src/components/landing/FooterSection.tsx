@@ -1,7 +1,9 @@
-import React from 'react';
+import React, { useState } from 'react';
+import { Coffee } from 'lucide-react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { BrandLogo } from '../common/BrandLogo';
 import { Button } from '../common/Button';
+import { BuyMeACoffeeModal } from '../common/BuyMeACoffeeModal';
 import styles from './FooterSection.module.css';
 
 const CURRENT_YEAR = new Date().getFullYear();
@@ -9,6 +11,7 @@ const CURRENT_YEAR = new Date().getFullYear();
 export function FooterSection() {
   const location = useLocation();
   const navigate = useNavigate();
+  const [supportOpen, setSupportOpen] = useState(false);
 
   const handleScrollTo = (id: string) => (event: React.MouseEvent<HTMLAnchorElement>) => {
     event.preventDefault();
@@ -31,7 +34,8 @@ export function FooterSection() {
   };
 
   return (
-    <footer className={styles.footer}>
+    <>
+      <footer className={styles.footer}>
       <div className="tempus-container">
         <div className={styles.grid}>
           <div className={styles.brandCol}>
@@ -75,6 +79,14 @@ export function FooterSection() {
             <Link to="/setup" className={styles.link}>
               Workspace Setup
             </Link>
+            <button
+              type="button"
+              className={styles.linkButton}
+              onClick={() => setSupportOpen(true)}
+            >
+              <Coffee size={14} aria-hidden="true" />
+              <span>Buy Me a Coffee</span>
+            </button>
           </div>
 
           <div className={styles.column}>
@@ -98,7 +110,10 @@ export function FooterSection() {
             <span>Local-First Architecture</span>
           </div>
         </div>
-      </div>
-    </footer>
+        </div>
+      </footer>
+
+      <BuyMeACoffeeModal isOpen={supportOpen} onClose={() => setSupportOpen(false)} />
+    </>
   );
 }

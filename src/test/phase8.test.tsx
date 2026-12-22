@@ -16,6 +16,7 @@ import {
 } from '../pages/landing/PublicPages';
 import { exportWorkspaceBackup, restoreWorkspaceBackup } from '../services/backupService';
 import * as feedbackService from '../services/feedbackService';
+import * as supabaseClient from '../services/supabaseClient';
 import {
   cachePublicFeedback,
   calculateFeedbackStatistics,
@@ -329,6 +330,7 @@ describe('Phase 8: Shared Public Feedback (Supabase), Stats & Carousel', () => {
   });
 
   it('navigates from Footer links to dedicated /feedback, /about, and /support pages without modals', async () => {
+    vi.spyOn(supabaseClient, 'isSupabaseConfigured').mockReturnValue(false);
     vi.spyOn(feedbackService, 'fetchPublicFeedback').mockResolvedValue({
       items: [],
       source: 'unconfigured',
@@ -374,5 +376,68 @@ describe('Phase 8: Shared Public Feedback (Supabase), Stats & Carousel', () => {
     render(<MobileShowcaseSection />);
     fireEvent.click(screen.getByRole('tab', { name: /Calendar/i }));
     expect(screen.getByRole('tab', { name: /Calendar/i })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('shows cached stats and honest offline notice without error when offline with cached feedback', async () => {
+    const originalOnLine = navigator.onLine;
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: false });
+    cachePublicFeedback(SAMPLE_FEEDBACK);
+    vi.spyOn(feedbackService, 'fetchPublicFeedback').mockResolvedValue({
+      items: SAMPLE_FEEDBACK,
+      source: 'cache',
+    });
+
+    try {
+      render(
+        <ThemeProvider>
+          <MemoryRouter initialEntries={['/feedback']}>
+            <Routes>
+              <Route path="/feedback" element={<FeedbackPage />} />
+            </Routes>
+          </MemoryRouter>
+        </ThemeProvider>,
+      );
+
+      await waitFor(() => {
+        expect(screen.getByText('4.5 / 5')).toBeInTheDocument();
+      });
+      expect(screen.getByText("You're offline. Showing previously loaded feedback.")).toBeInTheDocument();
+      expect(screen.queryByText(/Unable to load latest feedback/i)).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Submit Feedback/i })).toBeDisabled();
+      expect(screen.getByRole('region', { name: /Public visitor feedback/i })).toBeInTheDocument();
+    } finally {
+      Object.defineProperty(navigator, 'onLine', { configurable: true, value: originalOnLine });
+    }
+  });
+
+  it('shows honest offline empty state when offline without cached feedback', async () => {
+    const originalOnLine = navigator.onLine;
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: false });
+    vi.spyOn(feedbackService, 'fetchPublicFeedback').mockResolvedValue({
+      items: [],
+      source: 'cache',
+    });
+
+    try {
+      render(
+        <ThemeProvider>
+          <MemoryRouter initialEntries={['/feedback']}>
+            <Routes>
+              <Route path="/feedback" element={<FeedbackPage />} />
+            </Routes>
+          </MemoryRouter>
+        </ThemeProvider>,
+      );
+
+      await waitFor(() => {
+        expect(
+          screen.getByText(/no previously loaded feedback is cached on this device yet/i),
+        ).toBeInTheDocument();
+      });
+      expect(screen.queryByText(/Unable to load latest feedback/i)).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Submit Feedback/i })).toBeDisabled();
+    } finally {
+      Object.defineProperty(navigator, 'onLine', { configurable: true, value: originalOnLine });
+    }
   });
 });

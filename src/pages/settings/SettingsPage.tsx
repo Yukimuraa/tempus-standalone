@@ -317,7 +317,7 @@ export function SettingsPage() {
 
         {/* Time Picker Sound Section */}
         <section className={styles.card} aria-labelledby="sound-settings-heading">
-          <div className={styles.inlineRow}>
+          <div className={styles.switchRow}>
             <div className={styles.cardTitleGroup}>
               <h2 id="sound-settings-heading" className={styles.cardTitle}>
                 Time Picker Sound
