@@ -82,11 +82,24 @@
   transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
 }
 
-.input[type='date'] {
+.input[type='date'],
+.input[type='time'] {
   -webkit-appearance: none;
   appearance: none;
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   min-inline-size: 0;
+  height: 44px;
   line-height: 42px;
+  text-align: left;
+}
+
+.input[type='date']::-webkit-date-and-time-value,
+.input[type='time']::-webkit-date-and-time-value {
+  text-align: left;
+  min-height: 1.5em;
 }
 
 .textarea {
