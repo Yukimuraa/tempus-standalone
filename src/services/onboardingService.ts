@@ -13,7 +13,7 @@ import {
   type WorkingScheduleRecord,
   type WorkspaceOnboardingBundle,
 } from '../types/onboarding';
-import { evaluateDayShift } from './scheduleCalculations';
+import { estimateOjtTimeline, evaluateDayShift } from './scheduleCalculations';
 import { generateWorkspaceId } from './workspaceKey';
 import { isValidWorkspace, WorkspaceNotFoundError } from './workspaceService';
 
@@ -209,12 +209,16 @@ export function validateRequirementsStep(data: OjtRequirementsData): Record<stri
     errors['requirements.startDate'] = 'Please enter a valid OJT start date.';
   }
 
-  if (!isValidIsoDate(data.expectedCompletionDate)) {
-    errors['requirements.expectedCompletionDate'] =
-      'Please enter a valid expected completion date.';
-  } else if (isValidIsoDate(data.startDate) && data.expectedCompletionDate < data.startDate) {
-    errors['requirements.expectedCompletionDate'] =
-      'Expected completion date cannot be earlier than the start date.';
+  // Expected completion date is now calculated automatically during onboarding.
+  // If a legacy workspace or backup provides one, keep validating it cleanly.
+  if (data.expectedCompletionDate.trim().length > 0) {
+    if (!isValidIsoDate(data.expectedCompletionDate)) {
+      errors['requirements.expectedCompletionDate'] =
+        'Please enter a valid expected completion date.';
+    } else if (isValidIsoDate(data.startDate) && data.expectedCompletionDate < data.startDate) {
+      errors['requirements.expectedCompletionDate'] =
+        'Expected completion date cannot be earlier than the start date.';
+    }
   }
 
   return errors;
@@ -504,6 +508,17 @@ export async function completeOnboarding(
   database: TempusDatabase = db,
 ): Promise<WorkspaceOnboardingBundle> {
   const normalized = normalizeOnboardingFormData(rawFormData);
+  // Automatically store estimated completion date when not already provided
+  if (!normalized.requirements.expectedCompletionDate) {
+    const estimate = estimateOjtTimeline(
+      normalized.requirements.requiredHours,
+      normalized.requirements.startDate,
+      normalized.schedule,
+    );
+    if (estimate.status === 'ready' && estimate.estimatedCompletionDateIso) {
+      normalized.requirements.expectedCompletionDate = estimate.estimatedCompletionDateIso;
+    }
+  }
   const validation = validateAllOnboardingSteps(normalized);
 
   if (!validation.isValid) {

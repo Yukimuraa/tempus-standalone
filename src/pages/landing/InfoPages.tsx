@@ -1,7 +1,10 @@
+import { useEffect } from 'react';
 import { ArrowLeft } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { BrandLogo } from '../../components/common/BrandLogo';
 import { ThemeToggle } from '../../components/common/ThemeToggle';
+import { DataTransferGuide } from '../../components/help/DataTransferGuide';
+import { InstallTempusGuide } from '../../components/help/InstallTempusGuide';
 import { FooterSection } from '../../components/landing/FooterSection';
 import styles from './InfoPages.module.css';
 
@@ -138,6 +141,18 @@ export function TermsOfServicePage() {
 }
 
 export function HelpSupportPage() {
+  const { hash } = useLocation();
+
+  useEffect(() => {
+    const targetId = hash.replace(/^#/, '');
+    if (targetId === 'device-transfer' || targetId === 'install-tempus') {
+      const target = document.getElementById(targetId);
+      if (target && typeof target.scrollIntoView === 'function') {
+        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }
+  }, [hash]);
+
   return (
     <div className={styles.page}>
       <header className={styles.header}>
@@ -186,14 +201,8 @@ export function HelpSupportPage() {
                   workspace shell to switch between Light, Dark, and System themes.
                 </p>
               </section>
-              <section className={styles.sectionItem}>
-                <h2 className={styles.sectionHeading}>Installing as an App (PWA)</h2>
-                <p className={styles.sectionBody}>
-                  On supported desktop and mobile browsers, use your browser&apos;s &quot;Install
-                  app&quot; or &quot;Add to Home Screen&quot; option to launch Tempus in standalone
-                  mode.
-                </p>
-              </section>
+              <InstallTempusGuide />
+              <DataTransferGuide />
               <section className={styles.sectionItem}>
                 <h2 className={styles.sectionHeading}>Need Further Assistance?</h2>
                 <p className={styles.sectionBody}>

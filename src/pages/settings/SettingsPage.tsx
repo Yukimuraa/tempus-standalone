@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   AlertTriangle,
+  ArrowLeftRight,
   Check,
   CheckCircle2,
   Copy,
@@ -9,6 +10,7 @@ import {
   Pencil,
   Upload,
 } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { IosSwitch } from '../../components/attendance/IosSwitch';
 import { Button } from '../../components/common/Button';
 import { ThemeToggle } from '../../components/common/ThemeToggle';
@@ -301,16 +303,16 @@ export function SettingsPage() {
 
         {/* Appearance & Theme Section */}
         <section className={styles.card} aria-labelledby="theme-settings-heading">
-          <div className={styles.inlineRow}>
-            <div className={styles.cardTitleGroup}>
-              <h2 id="theme-settings-heading" className={styles.cardTitle}>
-                Appearance &amp; Theme
-              </h2>
-              <p className={styles.cardDesc}>
-                Choose Light, Dark, or follow your device’s System appearance preference. Saved in
-                your workspace preferences.
-              </p>
-            </div>
+          <div className={styles.cardTitleGroup}>
+            <h2 id="theme-settings-heading" className={styles.cardTitle}>
+              Appearance &amp; Theme
+            </h2>
+            <p className={styles.cardDesc}>
+              Choose Light, Dark, or follow your device’s System appearance preference. Saved in
+              your workspace preferences.
+            </p>
+          </div>
+          <div className={styles.themeControlRow}>
             <ThemeToggle variant="segmented" />
           </div>
         </section>
@@ -383,7 +385,21 @@ export function SettingsPage() {
 
           <p className={styles.note}>
             Backup files are plain, unencrypted JSON documents intended for manual safekeeping.
-            Future phases will extend this format without breaking backups created in Phase 2.
+            Future phases will extend this format without breaking backups created in Phase 2.{' '}
+            <Link
+              to="/help#device-transfer"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 5,
+                color: 'var(--accent-text)',
+                fontWeight: 700,
+                textDecoration: 'none',
+              }}
+            >
+              <ArrowLeftRight size={13} aria-hidden="true" />
+              <span>View Data &amp; Device Transfer Guide</span>
+            </Link>
           </p>
         </section>
       </div>

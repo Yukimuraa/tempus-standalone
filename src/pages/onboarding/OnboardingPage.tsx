@@ -261,6 +261,7 @@ export function OnboardingPage() {
             {currentStep === 0 && (
               <OjtRequirementsStep
                 value={formData.requirements}
+                schedule={formData.schedule}
                 errors={errors}
                 onChange={(requirements) => {
                   setFormData((prev) => ({ ...prev, requirements }));

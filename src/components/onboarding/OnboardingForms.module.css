@@ -67,7 +67,11 @@
 .input,
 .select,
 .textarea {
+  display: block;
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
   min-height: 44px;
   padding: 0 13px;
   border-radius: var(--radius-control);
@@ -76,6 +80,13 @@
   color: var(--text-primary);
   font-size: 0.93rem;
   transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.input[type='date'] {
+  -webkit-appearance: none;
+  appearance: none;
+  min-inline-size: 0;
+  line-height: 42px;
 }
 
 .textarea {
@@ -335,6 +346,84 @@
   gap: 14px;
 }
 
+/* Estimated Timeline Preview (Step 1) */
+.timelinePreview {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 18px;
+  border-radius: var(--radius-card);
+  background-color: var(--bg-subtle);
+  border: 1px solid var(--border);
+  min-width: 0;
+}
+
+.timelineHeader {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.timelineIcon {
+  color: var(--accent-text);
+  flex-shrink: 0;
+}
+
+.timelineTitle {
+  font-size: 0.92rem;
+  font-weight: 800;
+  color: var(--text-primary);
+  margin: 0;
+}
+
+.timelineGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 18px;
+}
+
+.timelineStat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.timelineStatLabel {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+}
+
+.timelineStatValue {
+  font-size: 0.94rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  word-break: break-word;
+}
+
+.timelineAccent {
+  color: var(--accent-text);
+}
+
+.timelineNote {
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: var(--text-muted);
+  margin: 0;
+}
+
+.timelineFallback {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 0.84rem;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
 .summaryStat {
   display: flex;
   flex-direction: column;
@@ -441,6 +530,7 @@
   .gridTwo,
   .typeGrid,
   .summaryPanel,
+  .timelineGrid,
   .reviewGrid {
     grid-template-columns: minmax(0, 1fr);
   }

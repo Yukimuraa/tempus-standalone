@@ -164,6 +164,7 @@ export function ProfilePage() {
           {activeTab === 'requirements' && (
             <OjtRequirementsStep
               value={formData.requirements}
+              schedule={formData.schedule}
               errors={errors}
               onChange={(requirements) => {
                 setFormData((prev) => ({ ...prev, requirements }));

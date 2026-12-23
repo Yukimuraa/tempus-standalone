@@ -134,7 +134,13 @@ export function WorkspaceSetupPage() {
           <p className={styles.footnote}>
             <HardDrive size={15} aria-hidden="true" />
             <span>
-              Local-first storage · Data stays on this browser and device without cloud sync.
+              Local-first storage · Data stays on this browser and device without cloud sync.{' '}
+              <Link
+                to="/help#device-transfer"
+                style={{ color: 'var(--accent-text)', fontWeight: 700, textDecoration: 'none' }}
+              >
+                Data &amp; Device Transfer Guide
+              </Link>
             </span>
           </p>
         </div>

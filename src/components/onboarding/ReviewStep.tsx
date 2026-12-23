@@ -1,6 +1,7 @@
 import { AlertTriangle, Pencil } from 'lucide-react';
 import {
   calculateScheduleSummary,
+  estimateOjtTimeline,
   formatHours,
   formatTime12Hour,
 } from '../../services/scheduleCalculations';
@@ -20,6 +21,11 @@ function displayOptional(value: string): string {
 
 export function ReviewStep({ data, errors, onEditStep }: ReviewStepProps) {
   const scheduleSummary = calculateScheduleSummary(data.schedule);
+  const timeline = estimateOjtTimeline(
+    data.requirements.requiredHours,
+    data.requirements.startDate,
+    data.schedule,
+  );
   const workingDayLabels = DAYS_OF_WEEK.filter(({ key }) =>
     scheduleSummary.enabledDays.includes(key),
   ).map((d) => d.shortLabel);
@@ -65,10 +71,17 @@ export function ReviewStep({ data, errors, onEditStep }: ReviewStepProps) {
               <span className={styles.reviewValue}>{data.requirements.requiredHours} hrs</span>
             </div>
             <div className={styles.reviewItem}>
-              <span className={styles.reviewLabel}>Timeline</span>
+              <span className={styles.reviewLabel}>Starting Date</span>
               <span className={styles.reviewValue}>
-                {displayOptional(data.requirements.startDate)} →{' '}
-                {displayOptional(data.requirements.expectedCompletionDate)}
+                {timeline.startingDateLabel ?? displayOptional(data.requirements.startDate)}
+              </span>
+            </div>
+            <div className={styles.reviewItem}>
+              <span className={styles.reviewLabel}>Estimated Target Completion</span>
+              <span className={styles.reviewValue}>
+                {timeline.status === 'ready'
+                  ? `${timeline.estimatedCompletionLabel} (${timeline.totalTrainingDays} days · ${timeline.durationLabel})`
+                  : displayOptional(data.requirements.expectedCompletionDate)}
               </span>
             </div>
             <div className={`${styles.reviewItem} ${styles.reviewItemWide}`}>

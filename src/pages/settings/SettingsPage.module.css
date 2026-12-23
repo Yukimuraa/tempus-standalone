@@ -149,6 +149,14 @@
   gap: 16px;
 }
 
+.themeControlRow {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  width: 100%;
+  min-width: 0;
+}
+
 .actionRow {
   display: flex;
   align-items: center;
